@@ -26,6 +26,7 @@ ResonixDrumAudioProcessorEditor(
     }
 
     loadButton.setButtonText("LOAD WAV");
+
     loadButton.onClick = [this]()
     {
         fileChooser = std::make_unique<juce::FileChooser>(
@@ -46,15 +47,11 @@ ResonixDrumAudioProcessorEditor(
                         audioProcessor.loadSample(selectedPad, file);
 
                     if (loaded)
-                    {
                         updateInfoLabel();
-                    }
                     else
-                    {
                         infoLabel.setText(
                             "Could not load: " + file.getFileName(),
                             juce::dontSendNotification);
-                    }
                 }
 
                 fileChooser.reset();
@@ -67,6 +64,7 @@ ResonixDrumAudioProcessorEditor(
         juce::Justification::centredLeft);
 
     infoLabel.setFont(juce::Font(14.0f));
+
     infoLabel.setColour(
         juce::Label::textColourId,
         juce::Colours::white);
@@ -86,19 +84,15 @@ void ResonixDrumAudioProcessorEditor::paint(
 
     g.drawText(
         "RESONIX DRUM",
-        20,
-        12,
-        getWidth() - 40,
-        38,
+        20, 12, getWidth() - 40, 38,
         juce::Justification::centredLeft);
 
     g.setColour(juce::Colour(90, 92, 100));
+
     g.drawLine(
-        20.0f,
-        57.0f,
+        20.0f, 57.0f,
         static_cast<float>(getWidth() - 20),
-        57.0f,
-        1.0f);
+        57.0f, 1.0f);
 }
 
 void ResonixDrumAudioProcessorEditor::resized()
@@ -107,15 +101,11 @@ void ResonixDrumAudioProcessorEditor::resized()
     const int gap = 10;
 
     infoLabel.setBounds(
-        margin,
-        65,
-        getWidth() - (margin * 2),
-        30);
+        margin, 65, getWidth() - margin * 2, 30);
 
-    const int gridTop = 105;
-    const int gridHeight = 260;
     const int buttonWidth =
-        (getWidth() - (margin * 2) - (gap * 3)) / 4;
+        (getWidth() - margin * 2 - gap * 3) / 4;
+
     const int buttonHeight = 57;
 
     for (int i = 0; i < 16; ++i)
@@ -123,12 +113,9 @@ void ResonixDrumAudioProcessorEditor::resized()
         const int column = i % 4;
         const int row = i / 4;
 
-        const int x = margin + column * (buttonWidth + gap);
-        const int y = gridTop + row * (buttonHeight + gap);
-
         padButtons[i].setBounds(
-            x,
-            y,
+            margin + column * (buttonWidth + gap),
+            105 + row * (buttonHeight + gap),
             buttonWidth,
             buttonHeight);
     }
@@ -136,19 +123,16 @@ void ResonixDrumAudioProcessorEditor::resized()
     loadButton.setBounds(
         margin,
         getHeight() - 58,
-        getWidth() - (margin * 2),
+        getWidth() - margin * 2,
         40);
 }
 
 void ResonixDrumAudioProcessorEditor::updateInfoLabel()
 {
-    const juce::String sampleName =
-        audioProcessor.getSampleName(selectedPad);
-
     infoLabel.setText(
         "Selected: PAD "
             + juce::String(selectedPad + 1)
             + "  |  "
-            + sampleName,
+            + audioProcessor.getSampleName(selectedPad),
         juce::dontSendNotification);
 }
