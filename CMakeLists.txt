@@ -4,12 +4,14 @@ cmake_minimum_required(VERSION 3.22)
 project(RESONIX_DRUM VERSION 0.1.0 LANGUAGES C CXX)
 
 include(FetchContent)
+
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
     GIT_TAG 9.0.7
     GIT_SHALLOW TRUE
 )
+
 FetchContent_MakeAvailable(JUCE)
 
 if(APPLE)
@@ -38,10 +40,10 @@ juce_generate_juce_header(RESONIX_DRUM)
 
 target_sources(RESONIX_DRUM
     PRIVATE
-        Source/PluginProcessor.cpp
-        Source/PluginProcessor.h
-        Source/PluginEditor.cpp
-        Source/PluginEditor.h
+        PluginProcessor.cpp
+        PluginProcessor.h
+        PluginEditor.cpp
+        PluginEditor.h
 )
 
 target_compile_features(RESONIX_DRUM PRIVATE cxx_std_17)
