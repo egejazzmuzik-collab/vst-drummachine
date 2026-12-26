@@ -19,7 +19,6 @@ ResonixDrumAudioProcessorEditor(
         padButtons[i].onClick = [this, i]()
         {
             selectedPad = i;
-
             audioProcessor.triggerPad(i);
 
             statusLabel.setText(
@@ -47,8 +46,7 @@ ResonixDrumAudioProcessorEditor(
                 if (file.existsAsFile())
                 {
                     if (audioProcessor.loadSample(
-                        selectedPad,
-                        file))
+                        selectedPad, file))
                     {
                         const auto sampleName =
                             audioProcessor.getSampleName(selectedPad);
