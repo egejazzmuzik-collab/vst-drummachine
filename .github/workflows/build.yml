@@ -1,0 +1,33 @@
+
+name: Build RESONIX DRUM
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Upload plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: RESONIX-DRUM-${{ matrix.os }}
+          path: build/RESONIX_DRUM_artefacts/Release/
