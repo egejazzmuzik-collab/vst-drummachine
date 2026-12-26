@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <JuceHeader.h>
@@ -39,7 +38,6 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     void triggerPad(int pad);
-
     bool loadSample(int pad, const juce::File& file);
     juce::String getSampleName(int pad) const;
 
@@ -56,8 +54,9 @@ private:
     std::array<bool, NUM_PADS> voiceActive {};
 
     std::array<std::atomic<bool>, NUM_PADS> pendingTriggers;
-
     std::array<juce::String, NUM_PADS> sampleNames;
+
+    double outputSampleRate = 44100.0;
 
     mutable juce::CriticalSection sampleLock;
 
