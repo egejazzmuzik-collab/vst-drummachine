@@ -1,19 +1,31 @@
+
 #pragma once
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 
-class ResonixDrumAudioProcessorEditor final : public juce::AudioProcessorEditor
+class RESONIX_DRUMAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
-    explicit ResonixDrumAudioProcessorEditor(ResonixDrumAudioProcessor&);
-    ~ResonixDrumAudioProcessorEditor() override = default;
+    explicit RESONIX_DRUMAudioProcessorEditor(
+        RESONIX_DRUMAudioProcessor& processor);
 
-    void paint(juce::Graphics&) override;
+    ~RESONIX_DRUMAudioProcessorEditor() override = default;
+
+    void paint(juce::Graphics& g) override;
     void resized() override;
 
 private:
-    ResonixDrumAudioProcessor& audioProcessor;
-    std::array<juce::TextButton, 16> padButtons;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ResonixDrumAudioProcessorEditor)
+    RESONIX_DRUMAudioProcessor& audioProcessor;
+
+    juce::TextButton padButtons[16];
+    juce::TextButton loadButton { "LOAD WAV" };
+    juce::Label statusLabel;
+
+    std::unique_ptr<juce::FileChooser> fileChooser;
+
+    int selectedPad = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
+        RESONIX_DRUMAudioProcessorEditor)
 };
