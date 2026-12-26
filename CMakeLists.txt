@@ -1,6 +1,7 @@
+
 cmake_minimum_required(VERSION 3.22)
 
-project(RESONIX_DRUM VERSION 0.1.0 LANGUAGES CXX)
+project(RESONIX_DRUM VERSION 0.1.0 LANGUAGES C CXX)
 
 include(FetchContent)
 FetchContent_Declare(
