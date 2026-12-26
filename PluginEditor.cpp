@@ -1,21 +1,25 @@
 
 #include "PluginEditor.h"
 
-RESONIX_DRUMAudioProcessorEditor::RESONIX_DRUMAudioProcessorEditor(
-    RESONIX_DRUMAudioProcessor& processor)
-    : AudioProcessorEditor(&processor),
+ResonixDrumAudioProcessorEditor::
+ResonixDrumAudioProcessorEditor(
+    ResonixDrumAudioProcessor& processor)
+    : AudioProcessorEditor(processor),
       audioProcessor(processor)
 {
     setSize(620, 460);
 
     for (int i = 0; i < 16; ++i)
     {
-        padButtons[i].setButtonText("PAD " + juce::String(i + 1));
+        padButtons[i].setButtonText(
+            "PAD " + juce::String(i + 1));
+
         padButtons[i].setClickingTogglesState(false);
 
         padButtons[i].onClick = [this, i]()
         {
             selectedPad = i;
+
             audioProcessor.triggerPad(i);
 
             statusLabel.setText(
@@ -42,14 +46,18 @@ RESONIX_DRUMAudioProcessorEditor::RESONIX_DRUMAudioProcessorEditor(
 
                 if (file.existsAsFile())
                 {
-                    if (audioProcessor.loadSample(selectedPad, file))
+                    if (audioProcessor.loadSample(
+                        selectedPad,
+                        file))
                     {
                         const auto sampleName =
                             audioProcessor.getSampleName(selectedPad);
 
                         padButtons[selectedPad].setButtonText(
-                            "PAD " + juce::String(selectedPad + 1)
-                            + "\n" + sampleName);
+                            "PAD "
+                            + juce::String(selectedPad + 1)
+                            + "\n"
+                            + sampleName);
 
                         statusLabel.setText(
                             "Loaded: " + sampleName,
@@ -79,7 +87,8 @@ RESONIX_DRUMAudioProcessorEditor::RESONIX_DRUMAudioProcessorEditor(
     addAndMakeVisible(statusLabel);
 }
 
-void RESONIX_DRUMAudioProcessorEditor::paint(juce::Graphics& g)
+void ResonixDrumAudioProcessorEditor::paint(
+    juce::Graphics& g)
 {
     g.fillAll(juce::Colour(24, 25, 29));
 
@@ -100,11 +109,14 @@ void RESONIX_DRUMAudioProcessorEditor::paint(juce::Graphics& g)
         juce::Justification::centredLeft);
 }
 
-void RESONIX_DRUMAudioProcessorEditor::resized()
+void ResonixDrumAudioProcessorEditor::resized()
 {
     const int margin = 20;
     const int gap = 10;
-    const int buttonWidth = (getWidth() - margin * 2 - gap * 3) / 4;
+
+    const int buttonWidth =
+        (getWidth() - margin * 2 - gap * 3) / 4;
+
     const int buttonHeight = 65;
 
     for (int i = 0; i < 16; ++i)
