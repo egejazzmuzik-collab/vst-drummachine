@@ -1,325 +1,108 @@
-
-#include "PluginProcessor.h"
-#include "PluginEditor.h"
-
-#include <cmath>
-
-ResonixDrumAudioProcessor::ResonixDrumAudioProcessor()
-    : AudioProcessor(
-        BusesProperties()
-            .withOutput(
-                "Output",
-                juce::AudioChannelSet::stereo(),
-                true))
+void ResonixDrumAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
-    formatManager.registerBasicFormats();
-
-    for (auto& trigger : pendingTriggers)
-        trigger.store(false);
+    currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    setRateAndBufferSizeDetails(currentSampleRate, samplesPerBlock);
 }
 
-void ResonixDrumAudioProcessor::prepareToPlay(
-    double sampleRate,
-    int)
-{
-    currentSampleRate = sampleRate;
-
-    voicePositions.fill(0.0);
-    phases.fill(0.0);
-    voiceLevels.fill(0.0f);
-    voiceActive.fill(false);
-}
-
-void ResonixDrumAudioProcessor::releaseResources()
-{
-    voiceActive.fill(false);
-}
-
-bool ResonixDrumAudioProcessor::isBusesLayoutSupported(
-    const BusesLayout& layouts) const
-{
-    const auto output = layouts.getMainOutputChannelSet();
-
-    return output == juce::AudioChannelSet::stereo()
-        || output == juce::AudioChannelSet::mono();
-}
-
-void ResonixDrumAudioProcessor::triggerPad(int pad)
-{
-    if (pad >= 0 && pad < NUM_PADS)
-        pendingTriggers[pad].store(true);
-}
-
-bool ResonixDrumAudioProcessor::loadSample(
-    int pad,
-    const juce::File& file)
-{
-    if (pad < 0 || pad >= NUM_PADS || !file.existsAsFile())
-        return false;
-
-    std::unique_ptr<juce::AudioFormatReader> reader(
-        formatManager.createReaderFor(file));
-
-    if (reader == nullptr)
-        return false;
-
-    const int numSamples =
-        static_cast<int>(reader->lengthInSamples);
-
-    const int numChannels =
-        static_cast<int>(reader->numChannels);
-
-    if (numSamples <= 0 || numChannels <= 0)
-        return false;
-
-    juce::AudioBuffer<float> newBuffer(
-        numChannels,
-        numSamples);
-
-    if (!reader->read(
-        &newBuffer,
-        0,
-        numSamples,
-        0,
-        true,
-        true))
-    {
-        return false;
-    }
-
-    const double loadedSampleRate = reader->sampleRate;
-
-    {
-        const juce::ScopedLock lock(sampleLock);
-
-        samples[pad] = std::move(newBuffer);
-        sampleRates[pad] = loadedSampleRate;
-        sampleNames[pad] = file.getFileNameWithoutExtension();
-
-        voiceActive[pad] = false;
-        voicePositions[pad] = 0.0;
-    }
-
-    return true;
-}
-
-juce::String ResonixDrumAudioProcessor::getSampleName(int pad) const
-{
-    if (pad < 0 || pad >= NUM_PADS)
-        return {};
-
-    const juce::ScopedLock lock(sampleLock);
-
-    return sampleNames[pad];
-}
-
-void ResonixDrumAudioProcessor::processBlock(
-    juce::AudioBuffer<float>& buffer,
-    juce::MidiBuffer& midiMessages)
+void ResonixDrumAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
+                                             juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
 
-    buffer.clear();
+    const int totalNumInputChannels  = getTotalNumInputChannels();
+    const int totalNumOutputChannels = getTotalNumOutputChannels();
+    const int numSamples             = buffer.getNumSamples();
 
-    juce::MidiBuffer::Iterator iterator(midiMessages);
+    for (int i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
+        buffer.clear(i, 0, numSamples);
 
-    juce::MidiMessage message;
-    int samplePosition = 0;
-
-    while (iterator.getNextEvent(message, samplePosition))
+    // Modern JUCE MIDI iterasyonu (deprecated Iterator yerine)
+    for (const auto metadata : midiMessages)
     {
-        if (message.isNoteOn())
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn())
         {
-            const int pad = message.getNoteNumber() - 36;
-
-            if (pad >= 0 && pad < NUM_PADS)
-                pendingTriggers[pad].store(true);
+            const int note = msg.getNoteNumber();
+            const size_t pad = static_cast<size_t>(note % static_cast<int>(numPads));
+            if (pad < numPads)
+                pendingTriggers[pad].store(true, std::memory_order_release);
         }
     }
 
-    for (int pad = 0; pad < NUM_PADS; ++pad)
+    for (size_t pad = 0; pad < numPads; ++pad)
     {
-        if (pendingTriggers[pad].exchange(false))
+        if (pendingTriggers[pad].exchange(false, std::memory_order_acq_rel))
         {
             voicePositions[pad] = 0.0;
-            phases[pad] = 0.0;
-            voiceLevels[pad] = 1.0f;
-            voiceActive[pad] = true;
+            phases[pad]         = 0.0;
+            voiceLevels[pad]    = 1.0f;
+            voiceActive[pad]    = true;
         }
     }
 
-    const juce::ScopedLock lock(sampleLock);
+    const double outputRate = currentSampleRate > 0.0 ? currentSampleRate : 44100.0;
 
-    const int outputChannels = buffer.getNumChannels();
-    const int numSamples = buffer.getNumSamples();
-
-    const double outputRate =
-        juce::jmax(1.0, getSampleRate());
-
-    for (int pad = 0; pad < NUM_PADS; ++pad)
+    for (int sampleIdx = 0; sampleIdx < numSamples; ++sampleIdx)
     {
-        if (!voiceActive[pad])
-            continue;
+        float mixL = 0.0f;
+        float mixR = 0.0f;
 
-        auto& source = samples[pad];
-
-        if (source.getNumSamples() > 0
-            && sampleRates[pad] > 0.0)
+        for (size_t pad = 0; pad < numPads; ++pad)
         {
-            const double rateRatio =
-                sampleRates[pad] / outputRate;
+            if (!voiceActive[pad])
+                continue;
 
-            for (int i = 0; i < numSamples; ++i)
+            auto& source = samples[pad];
+            const int sourceLen = source.getNumSamples();
+
+            if (sourceLen > 0 && sampleRates[pad] > 0.0)
             {
-                const int position =
-                    static_cast<int>(voicePositions[pad]);
+                const double rateRatio = sampleRates[pad] / outputRate;
+                const int pos = static_cast<int>(voicePositions[pad]);
 
-                if (position >= source.getNumSamples())
+                if (pos >= sourceLen - 1)
                 {
                     voiceActive[pad] = false;
-                    break;
                 }
-
-                const int nextPosition = juce::jmin(
-                    position + 1,
-                    source.getNumSamples() - 1);
-
-                const float fraction = static_cast<float>(
-                    voicePositions[pad] - position);
-
-                for (int channel = 0;
-                     channel < outputChannels;
-                     ++channel)
+                else
                 {
-                    const int sourceChannel =
-                        juce::jmin(
-                            channel,
-                            source.getNumChannels() - 1);
+                    const float frac = static_cast<float>(voicePositions[pad] - static_cast<double>(pos));
+                    const float s0L = source.getSample(0, pos);
+                    const float s1L = source.getSample(0, pos + 1);
+                    const float interpL = s0L + frac * (s1L - s0L);
 
-                    const float a =
-                        source.getSample(sourceChannel, position);
+                    const int chR = source.getNumChannels() > 1 ? 1 : 0;
+                    const float s0R = source.getSample(chR, pos);
+                    const float s1R = source.getSample(chR, pos + 1);
+                    const float interpR = s0R + frac * (s1R - s0R);
 
-                    const float b =
-                        source.getSample(sourceChannel, nextPosition);
+                    mixL += interpL * voiceLevels[pad];
+                    mixR += interpR * voiceLevels[pad];
 
-                    const float value =
-                        a + (b - a) * fraction;
-
-                    buffer.addSample(channel, i, value);
+                    voicePositions[pad] += rateRatio;
                 }
-
-                voicePositions[pad] += rateRatio;
             }
-        }
-        else
-        {
-            const double frequency = 50.0 + pad * 35.0;
-
-            const double phaseIncrement =
-                juce::MathConstants<double>::twoPi
-                * frequency / outputRate;
-
-            for (int i = 0; i < numSamples; ++i)
+            else
             {
-                const float value = static_cast<float>(
-                    std::sin(phases[pad])
-                    * voiceLevels[pad]
-                    * 0.25);
+                // Fallback synth (ornek dolu degilse)
+                const double freq = 110.0;
+                const float s = static_cast<float>(std::sin(phases[pad])) * voiceLevels[pad] * 0.25f;
+                mixL += s;
+                mixR += s;
 
-                for (int channel = 0;
-                     channel < outputChannels;
-                     ++channel)
-                {
-                    buffer.addSample(channel, i, value);
-                }
+                phases[pad] += (juce::MathConstants<double>::twoPi * freq) / outputRate;
+                if (phases[pad] >= juce::MathConstants<double>::twoPi)
+                    phases[pad] -= juce::MathConstants<double>::twoPi;
 
-                phases[pad] += phaseIncrement;
-                voiceLevels[pad] *= 0.997f;
-
+                voiceLevels[pad] *= 0.9995f;
                 if (voiceLevels[pad] < 0.001f)
-                {
                     voiceActive[pad] = false;
-                    break;
-                }
             }
         }
+
+        if (totalNumOutputChannels > 0)
+            buffer.addSample(0, sampleIdx, mixL);
+        if (totalNumOutputChannels > 1)
+            buffer.addSample(1, sampleIdx, mixR);
     }
-}
-
-const juce::String ResonixDrumAudioProcessor::getName() const
-{
-    return "RESONIX DRUM";
-}
-
-bool ResonixDrumAudioProcessor::acceptsMidi() const
-{
-    return true;
-}
-
-bool ResonixDrumAudioProcessor::producesMidi() const
-{
-    return false;
-}
-
-bool ResonixDrumAudioProcessor::isMidiEffect() const
-{
-    return false;
-}
-
-double ResonixDrumAudioProcessor::getTailLengthSeconds() const
-{
-    return 2.0;
-}
-
-int ResonixDrumAudioProcessor::getNumPrograms()
-{
-    return 1;
-}
-
-int ResonixDrumAudioProcessor::getCurrentProgram()
-{
-    return 0;
-}
-
-void ResonixDrumAudioProcessor::setCurrentProgram(int)
-{
-}
-
-const juce::String ResonixDrumAudioProcessor::getProgramName(int)
-{
-    return "Default";
-}
-
-void ResonixDrumAudioProcessor::changeProgramName(
-    int,
-    const juce::String&)
-{
-}
-
-void ResonixDrumAudioProcessor::getStateInformation(
-    juce::MemoryBlock& destData)
-{
-    destData.reset();
-}
-
-void ResonixDrumAudioProcessor::setStateInformation(
-    const void*,
-    int)
-{
-}
-
-bool ResonixDrumAudioProcessor::hasEditor() const
-{
-    return true;
-}
-
-juce::AudioProcessorEditor*
-ResonixDrumAudioProcessor::createEditor()
-{
-    return new ResonixDrumAudioProcessorEditor(*this);
-}
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new ResonixDrumAudioProcessor();
 }
