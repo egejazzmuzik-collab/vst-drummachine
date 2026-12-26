@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <JuceHeader.h>
@@ -16,7 +17,6 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
-    // Drag and drop
     bool isInterestedInFileDrag(
         const juce::StringArray& files) override;
 
