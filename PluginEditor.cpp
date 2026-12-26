@@ -1,4 +1,3 @@
-
 #include "PluginEditor.h"
 
 ResonixDrumAudioProcessorEditor::
@@ -20,51 +19,40 @@ ResonixDrumAudioProcessorEditor(
         {
             selectedPad = i;
             audioProcessor.triggerPad(i);
-
-            statusLabel.setText(
-                "Selected PAD " + juce::String(i + 1),
-                juce::dontSendNotification);
+            updateInfoLabel();
         };
 
         addAndMakeVisible(padButtons[i]);
     }
 
+    loadButton.setButtonText("LOAD WAV");
     loadButton.onClick = [this]()
     {
         fileChooser = std::make_unique<juce::FileChooser>(
-            "Select a WAV sample",
+            "Select an audio sample",
             juce::File{},
-            "*.wav");
+            "*.wav;*.aif;*.aiff;*.flac;*.ogg");
 
         fileChooser->launchAsync(
             juce::FileBrowserComponent::openMode
                 | juce::FileBrowserComponent::canSelectFiles,
             [this](const juce::FileChooser& chooser)
             {
-                const auto file = chooser.getResult();
+                const juce::File file = chooser.getResult();
 
                 if (file.existsAsFile())
                 {
-                    if (audioProcessor.loadSample(
-                        selectedPad, file))
+                    const bool loaded =
+                        audioProcessor.loadSample(selectedPad, file);
+
+                    if (loaded)
                     {
-                        const auto sampleName =
-                            audioProcessor.getSampleName(selectedPad);
-
-                        padButtons[selectedPad].setButtonText(
-                            "PAD "
-                            + juce::String(selectedPad + 1)
-                            + "\n"
-                            + sampleName);
-
-                        statusLabel.setText(
-                            "Loaded: " + sampleName,
-                            juce::dontSendNotification);
+                        updateInfoLabel();
                     }
                     else
                     {
-                        statusLabel.setText(
-                            "Could not load sample.",
+                        infoLabel.setText(
+                            "Could not load: " + file.getFileName(),
                             juce::dontSendNotification);
                     }
                 }
@@ -75,14 +63,17 @@ ResonixDrumAudioProcessorEditor(
 
     addAndMakeVisible(loadButton);
 
-    statusLabel.setText(
-        "Select a pad, then load a WAV file.",
-        juce::dontSendNotification);
-
-    statusLabel.setJustificationType(
+    infoLabel.setJustificationType(
         juce::Justification::centredLeft);
 
-    addAndMakeVisible(statusLabel);
+    infoLabel.setFont(juce::Font(14.0f));
+    infoLabel.setColour(
+        juce::Label::textColourId,
+        juce::Colours::white);
+
+    addAndMakeVisible(infoLabel);
+
+    updateInfoLabel();
 }
 
 void ResonixDrumAudioProcessorEditor::paint(
@@ -91,20 +82,23 @@ void ResonixDrumAudioProcessorEditor::paint(
     g.fillAll(juce::Colour(24, 25, 29));
 
     g.setColour(juce::Colours::white);
-    g.setFont(26.0f);
+    g.setFont(juce::Font(26.0f, juce::Font::bold));
 
     g.drawText(
         "RESONIX DRUM",
-        20, 15, 580, 40,
+        20,
+        12,
+        getWidth() - 40,
+        38,
         juce::Justification::centredLeft);
 
-    g.setColour(juce::Colour(180, 180, 180));
-    g.setFont(13.0f);
-
-    g.drawText(
-        "16 PAD SAMPLE PLAYER",
-        20, 55, 580, 20,
-        juce::Justification::centredLeft);
+    g.setColour(juce::Colour(90, 92, 100));
+    g.drawLine(
+        20.0f,
+        57.0f,
+        static_cast<float>(getWidth() - 20),
+        57.0f,
+        1.0f);
 }
 
 void ResonixDrumAudioProcessorEditor::resized()
@@ -112,32 +106,49 @@ void ResonixDrumAudioProcessorEditor::resized()
     const int margin = 20;
     const int gap = 10;
 
-    const int buttonWidth =
-        (getWidth() - margin * 2 - gap * 3) / 4;
+    infoLabel.setBounds(
+        margin,
+        65,
+        getWidth() - (margin * 2),
+        30);
 
-    const int buttonHeight = 65;
+    const int gridTop = 105;
+    const int gridHeight = 260;
+    const int buttonWidth =
+        (getWidth() - (margin * 2) - (gap * 3)) / 4;
+    const int buttonHeight = 57;
 
     for (int i = 0; i < 16; ++i)
     {
-        const int row = i / 4;
         const int column = i % 4;
+        const int row = i / 4;
+
+        const int x = margin + column * (buttonWidth + gap);
+        const int y = gridTop + row * (buttonHeight + gap);
 
         padButtons[i].setBounds(
-            margin + column * (buttonWidth + gap),
-            95 + row * (buttonHeight + gap),
+            x,
+            y,
             buttonWidth,
             buttonHeight);
     }
 
     loadButton.setBounds(
         margin,
-        395,
-        140,
-        38);
+        getHeight() - 58,
+        getWidth() - (margin * 2),
+        40);
+}
 
-    statusLabel.setBounds(
-        175,
-        395,
-        getWidth() - 195,
-        38);
+void ResonixDrumAudioProcessorEditor::updateInfoLabel()
+{
+    const juce::String sampleName =
+        audioProcessor.getSampleName(selectedPad);
+
+    infoLabel.setText(
+        "Selected: PAD "
+            + juce::String(selectedPad + 1)
+            + "  |  "
+            + sampleName,
+        juce::dontSendNotification);
 }
