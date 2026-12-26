@@ -1,3 +1,4 @@
+
 #include "PluginEditor.h"
 
 ResonixDrumAudioProcessorEditor::
@@ -125,6 +126,78 @@ void ResonixDrumAudioProcessorEditor::resized()
         getHeight() - 58,
         getWidth() - margin * 2,
         40);
+}
+
+// Drag and drop: accept supported audio files.
+bool ResonixDrumAudioProcessorEditor::isInterestedInFileDrag(
+    const juce::StringArray& files)
+{
+    for (const auto& path : files)
+    {
+        const juce::File file(path);
+        const auto extension = file.getFileExtension().toLowerCase();
+
+        if (extension == ".wav"
+            || extension == ".aif"
+            || extension == ".aiff"
+            || extension == ".flac"
+            || extension == ".ogg")
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Load the dropped file into the pad underneath the cursor.
+void ResonixDrumAudioProcessorEditor::filesDropped(
+    const juce::StringArray& files,
+    int x,
+    int y)
+{
+    if (files.isEmpty())
+        return;
+
+    const int margin = 20;
+    const int gap = 10;
+    const int buttonHeight = 57;
+
+    const int buttonWidth =
+        (getWidth() - margin * 2 - gap * 3) / 4;
+
+    for (int i = 0; i < 16; ++i)
+    {
+        if (padButtons[i].getBounds().contains(x, y))
+        {
+            const juce::File file(files[0]);
+
+            if (!isInterestedInFileDrag(files))
+                return;
+
+            selectedPad = i;
+
+            const bool loaded =
+                audioProcessor.loadSample(selectedPad, file);
+
+            if (loaded)
+            {
+                padButtons[i].setButtonText(
+                    "PAD " + juce::String(i + 1)
+                    + "\n" + file.getFileNameWithoutExtension());
+
+                updateInfoLabel();
+            }
+            else
+            {
+                infoLabel.setText(
+                    "Could not load: " + file.getFileName(),
+                    juce::dontSendNotification);
+            }
+
+            return;
+        }
+    }
 }
 
 void ResonixDrumAudioProcessorEditor::updateInfoLabel()
