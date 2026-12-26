@@ -5,17 +5,20 @@
 #include <array>
 #include <atomic>
 
-class RESONIX_DRUMAudioProcessor : public juce::AudioProcessor
+class ResonixDrumAudioProcessor : public juce::AudioProcessor
 {
 public:
-    RESONIX_DRUMAudioProcessor();
-    ~RESONIX_DRUMAudioProcessor() override = default;
+    ResonixDrumAudioProcessor();
+    ~ResonixDrumAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    void processBlock(
+        juce::AudioBuffer<float>& buffer,
+        juce::MidiBuffer& midiMessages) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override;
@@ -36,6 +39,7 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     void triggerPad(int pad);
+
     bool loadSample(int pad, const juce::File& file);
     juce::String getSampleName(int pad) const;
 
@@ -50,10 +54,13 @@ private:
     std::array<double, NUM_PADS> phases {};
     std::array<float, NUM_PADS> voiceLevels {};
     std::array<bool, NUM_PADS> voiceActive {};
-    std::array<std::atomic<bool>, NUM_PADS> padTriggers;
+
+    std::array<std::atomic<bool>, NUM_PADS> pendingTriggers;
+
     std::array<juce::String, NUM_PADS> sampleNames;
 
-    juce::CriticalSection sampleLock;
+    mutable juce::CriticalSection sampleLock;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RESONIX_DRUMAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
+        ResonixDrumAudioProcessor)
 };
