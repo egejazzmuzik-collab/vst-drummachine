@@ -1,3 +1,4 @@
+
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
@@ -11,14 +12,25 @@ ResonixDrumAudioProcessor::ResonixDrumAudioProcessor()
 
     for (int i = 0; i < NUM_PADS; ++i)
     {
-        pendingTriggers[static_cast<size_t>(i)].store(false);
-        voicePositions[static_cast<size_t>(i)] = 0.0;
-        phases[static_cast<size_t>(i)] = 0.0;
-        voiceLevels[static_cast<size_t>(i)] = 0.0f;
-        voiceActive[static_cast<size_t>(i)] = false;
-        sampleRates[static_cast<size_t>(i)] = 0.0;
-        sampleNames[static_cast<size_t>(i)] = "No sample";
+        const auto index = static_cast<size_t>(i);
+
+        pendingTriggers[index].store(false);
+
+        voicePositions[index] = 0.0;
+        phases[index] = 0.0;
+        voiceLevels[index] = 0.0f;
+        voiceActive[index] = false;
+        sampleRates[index] = 0.0;
+        sampleNames[index] = "No sample";
+
+        for (int step = 0; step < NUM_STEPS; ++step)
+            sequencerPattern[index][static_cast<size_t>(step)].store(false);
     }
+
+    sequencerPlaying.store(false);
+    bpm.store(120.0);
+    currentSequencerStep.store(-1);
+    sequencerResetRequested.store(false);
 }
 
 void ResonixDrumAudioProcessor::prepareToPlay(
@@ -29,11 +41,17 @@ void ResonixDrumAudioProcessor::prepareToPlay(
 
     outputSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 
+    samplesUntilNextStep = 0.0;
+    currentSequencerStep.store(-1);
+    sequencerResetRequested.store(true);
+
     for (int i = 0; i < NUM_PADS; ++i)
     {
-        voicePositions[static_cast<size_t>(i)] = 0.0;
-        phases[static_cast<size_t>(i)] = 0.0;
-        voiceActive[static_cast<size_t>(i)] = false;
+        const auto index = static_cast<size_t>(i);
+
+        voicePositions[index] = 0.0;
+        phases[index] = 0.0;
+        voiceActive[index] = false;
     }
 }
 
@@ -51,6 +69,10 @@ bool ResonixDrumAudioProcessor::isBusesLayoutSupported(
     return output == juce::AudioChannelSet::mono()
         || output == juce::AudioChannelSet::stereo();
 }
+
+// =====================================================
+// PAD CONTROLS
+// =====================================================
 
 void ResonixDrumAudioProcessor::triggerPad(int pad)
 {
@@ -122,6 +144,78 @@ juce::String ResonixDrumAudioProcessor::getSampleName(int pad) const
     return sampleNames[static_cast<size_t>(pad)];
 }
 
+// =====================================================
+// SEQUENCER CONTROLS
+// =====================================================
+
+void ResonixDrumAudioProcessor::setSequencerPlaying(bool shouldPlay)
+{
+    const bool wasPlaying = sequencerPlaying.exchange(
+        shouldPlay, std::memory_order_acq_rel);
+
+    if (shouldPlay && !wasPlaying)
+    {
+        sequencerResetRequested.store(
+            true, std::memory_order_release);
+    }
+
+    if (!shouldPlay)
+    {
+        currentSequencerStep.store(-1, std::memory_order_release);
+    }
+}
+
+bool ResonixDrumAudioProcessor::isSequencerPlaying() const
+{
+    return sequencerPlaying.load(std::memory_order_acquire);
+}
+
+void ResonixDrumAudioProcessor::setBpm(double newBpm)
+{
+    bpm.store(
+        juce::jlimit(60.0, 240.0, newBpm),
+        std::memory_order_release);
+}
+
+double ResonixDrumAudioProcessor::getBpm() const
+{
+    return bpm.load(std::memory_order_acquire);
+}
+
+void ResonixDrumAudioProcessor::setStep(
+    int pad,
+    int step,
+    bool enabled)
+{
+    if (pad < 0 || pad >= NUM_PADS
+        || step < 0 || step >= NUM_STEPS)
+        return;
+
+    sequencerPattern[static_cast<size_t>(pad)]
+                    [static_cast<size_t>(step)]
+        .store(enabled, std::memory_order_release);
+}
+
+bool ResonixDrumAudioProcessor::getStep(int pad, int step) const
+{
+    if (pad < 0 || pad >= NUM_PADS
+        || step < 0 || step >= NUM_STEPS)
+        return false;
+
+    return sequencerPattern[static_cast<size_t>(pad)]
+                           [static_cast<size_t>(step)]
+        .load(std::memory_order_acquire);
+}
+
+int ResonixDrumAudioProcessor::getCurrentStep() const
+{
+    return currentSequencerStep.load(std::memory_order_acquire);
+}
+
+// =====================================================
+// AUDIO PROCESSING
+// =====================================================
+
 void ResonixDrumAudioProcessor::processBlock(
     juce::AudioBuffer<float>& buffer,
     juce::MidiBuffer& midiMessages)
@@ -148,27 +242,83 @@ void ResonixDrumAudioProcessor::processBlock(
         }
     }
 
-    const juce::ScopedLock lock(sampleLock);
-
-    for (int pad = 0; pad < NUM_PADS; ++pad)
+    // Sequencer reset request.
+    if (sequencerResetRequested.exchange(
+            false, std::memory_order_acq_rel))
     {
-        const auto index = static_cast<size_t>(pad);
-
-        if (pendingTriggers[index].exchange(
-                false, std::memory_order_acq_rel))
-        {
-            voicePositions[index] = 0.0;
-            phases[index] = 0.0;
-            voiceLevels[index] = 1.0f;
-            voiceActive[index] = true;
-        }
+        samplesUntilNextStep = 0.0;
+        currentSequencerStep.store(-1, std::memory_order_release);
     }
+
+    const juce::ScopedLock lock(sampleLock);
 
     const double rate = outputSampleRate > 0.0
         ? outputSampleRate : 44100.0;
 
     for (int sampleIndex = 0; sampleIndex < numSamples; ++sampleIndex)
     {
+        // ---------------------------------------------
+        // SEQUENCER CLOCK
+        // ---------------------------------------------
+
+        if (sequencerPlaying.load(std::memory_order_acquire))
+        {
+            if (samplesUntilNextStep <= 0.0)
+            {
+                int nextStep = currentSequencerStep.load(
+                    std::memory_order_relaxed) + 1;
+
+                nextStep %= NUM_STEPS;
+
+                currentSequencerStep.store(
+                    nextStep, std::memory_order_release);
+
+                // Trigger all pads enabled on this step.
+                for (int pad = 0; pad < NUM_PADS; ++pad)
+                {
+                    if (getStep(pad, nextStep))
+                        triggerPad(pad);
+                }
+
+                // One sixteenth note = one quarter of a beat.
+                const double currentBpm = bpm.load(
+                    std::memory_order_acquire);
+
+                samplesUntilNextStep =
+                    rate * 60.0 / currentBpm / 4.0;
+            }
+
+            samplesUntilNextStep -= 1.0;
+        }
+        else
+        {
+            samplesUntilNextStep = 0.0;
+            currentSequencerStep.store(
+                -1, std::memory_order_release);
+        }
+
+        // ---------------------------------------------
+        // PAD TRIGGERS
+        // ---------------------------------------------
+
+        for (int pad = 0; pad < NUM_PADS; ++pad)
+        {
+            const auto index = static_cast<size_t>(pad);
+
+            if (pendingTriggers[index].exchange(
+                    false, std::memory_order_acq_rel))
+            {
+                voicePositions[index] = 0.0;
+                phases[index] = 0.0;
+                voiceLevels[index] = 1.0f;
+                voiceActive[index] = true;
+            }
+        }
+
+        // ---------------------------------------------
+        // SAMPLE PLAYBACK AND MIXING
+        // ---------------------------------------------
+
         float mixLeft = 0.0f;
         float mixRight = 0.0f;
 
@@ -222,7 +372,7 @@ void ResonixDrumAudioProcessor::processBlock(
             }
             else
             {
-                // Temporary test tone when no WAV is loaded.
+                // Temporary test tone when no sample is loaded.
                 const double frequency = 110.0
                     + (static_cast<double>(pad) * 15.0);
 
@@ -259,6 +409,10 @@ void ResonixDrumAudioProcessor::processBlock(
     }
 }
 
+// =====================================================
+// PLUGIN EDITOR
+// =====================================================
+
 juce::AudioProcessorEditor*
 ResonixDrumAudioProcessor::createEditor()
 {
@@ -269,6 +423,10 @@ bool ResonixDrumAudioProcessor::hasEditor() const
 {
     return true;
 }
+
+// =====================================================
+// PLUGIN INFORMATION
+// =====================================================
 
 const juce::String ResonixDrumAudioProcessor::getName() const
 {
@@ -323,6 +481,10 @@ void ResonixDrumAudioProcessor::changeProgramName(
     juce::ignoreUnused(index, newName);
 }
 
+// =====================================================
+// STATE
+// =====================================================
+
 void ResonixDrumAudioProcessor::getStateInformation(
     juce::MemoryBlock& destData)
 {
@@ -335,6 +497,10 @@ void ResonixDrumAudioProcessor::setStateInformation(
 {
     juce::ignoreUnused(data, sizeInBytes);
 }
+
+// =====================================================
+// PLUGIN FACTORY
+// =====================================================
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
