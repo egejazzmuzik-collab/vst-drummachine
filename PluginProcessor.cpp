@@ -2,256 +2,256 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-ResonixDrumAudioProcessor::ResonixDrumAudioProcessor()
-    : AudioProcessor(
-        BusesProperties()
-            .withOutput(
-                "Output",
-                juce::AudioChannelSet::stereo(),
-                true
-            )
-    )
+RESONIX_DRUMAudioProcessor::RESONIX_DRUMAudioProcessor()
+    : AudioProcessor(BusesProperties()
+        .withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
-    for (auto& trigger : pendingTriggers)
+    formatManager.registerBasicFormats();
+
+    for (auto& trigger : padTriggers)
         trigger.store(false);
 }
 
-void ResonixDrumAudioProcessor::prepareToPlay(
-    double sampleRate,
-    int samplesPerBlock
-)
+void RESONIX_DRUMAudioProcessor::prepareToPlay(double, int)
 {
-    juce::ignoreUnused(samplesPerBlock);
-
-    currentSampleRate = sampleRate > 0.0
-        ? sampleRate
-        : 44100.0;
-
-    for (auto& voice : voices)
-        voice = DrumVoice {};
+    voicePositions.fill(0.0);
+    phases.fill(0.0);
+    voiceLevels.fill(0.0f);
+    voiceActive.fill(false);
 }
 
-void ResonixDrumAudioProcessor::releaseResources()
+void RESONIX_DRUMAudioProcessor::releaseResources()
 {
-    for (auto& voice : voices)
-        voice.active = false;
 }
 
-bool ResonixDrumAudioProcessor::isBusesLayoutSupported(
-    const BusesLayout& layouts
-) const
+bool RESONIX_DRUMAudioProcessor::isBusesLayoutSupported(
+    const BusesLayout& layouts) const
 {
-    const auto output = layouts.getMainOutputChannelSet();
-
-    return output == juce::AudioChannelSet::mono()
-        || output == juce::AudioChannelSet::stereo();
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+        || layouts.getMainOutputChannelSet() == juce::AudioChannelSet::mono();
 }
 
-void ResonixDrumAudioProcessor::triggerPad(
-    int padIndex
-) noexcept
+void RESONIX_DRUMAudioProcessor::triggerPad(int pad)
 {
-    if (padIndex >= 0 && padIndex < numPads)
+    if (pad >= 0 && pad < NUM_PADS)
+        padTriggers[pad].store(true);
+}
+
+bool RESONIX_DRUMAudioProcessor::loadSample(
+    int pad, const juce::File& file)
+{
+    if (pad < 0 || pad >= NUM_PADS || !file.existsAsFile())
+        return false;
+
+    std::unique_ptr<juce::AudioFormatReader> reader(
+        formatManager.createReaderFor(file));
+
+    if (reader == nullptr)
+        return false;
+
+    const int numSamples = static_cast<int>(reader->lengthInSamples);
+    const int numChannels = static_cast<int>(reader->numChannels);
+
+    if (numSamples <= 0 || numChannels <= 0)
+        return false;
+
+    juce::AudioBuffer<float> newBuffer(numChannels, numSamples);
+
+    if (!reader->read(&newBuffer, 0, numSamples, 0, true, true))
+        return false;
+
+    const double loadedSampleRate = reader->sampleRate;
+
     {
-        pendingTriggers[
-            static_cast<size_t>(padIndex)
-        ].store(true);
-    }
-}
+        const juce::ScopedLock lock(sampleLock);
 
-float ResonixDrumAudioProcessor::renderVoice(
-    int padIndex,
-    DrumVoice& voice
-) noexcept
-{
-    if (!voice.active)
-        return 0.0f;
+        samples[pad] = std::move(newBuffer);
+        sampleRates[pad] = loadedSampleRate;
+        sampleNames[pad] = file.getFileNameWithoutExtension();
 
-    const double twoPi =
-        juce::MathConstants<double>::twoPi;
-
-    float sample = 0.0f;
-
-    if (
-        padIndex == 0 ||
-        padIndex == 4 ||
-        padIndex == 8 ||
-        padIndex == 12
-    )
-    {
-        const float sweep =
-            1.0f + voice.envelope * 3.0f;
-
-        const double increment =
-            twoPi * (voice.frequency * sweep)
-            / currentSampleRate;
-
-        sample =
-            static_cast<float>(std::sin(voice.phase))
-            * voice.envelope;
-
-        voice.phase += increment;
-
-        if (voice.phase >= twoPi)
-            voice.phase -= twoPi;
-    }
-    else
-    {
-        voice.noiseState =
-            voice.noiseState * 1664525u + 1013904223u;
-
-        const float noise =
-            (
-                static_cast<float>(
-                    (voice.noiseState >> 8) & 0x00FFFFFFu
-                ) / 8388607.5f
-            ) - 1.0f;
-
-        const float tone =
-            static_cast<float>(std::sin(voice.phase))
-            * 0.18f;
-
-        const double frequency =
-            padIndex < 8 ? 180.0 : 6500.0;
-
-        voice.phase += twoPi * frequency / currentSampleRate;
-
-        if (voice.phase >= twoPi)
-            voice.phase -= twoPi;
-
-        const float noiseAmount =
-            (padIndex % 4 == 1) ? 0.72f : 0.42f;
-
-        sample =
-            (noise * noiseAmount + tone)
-            * voice.envelope;
+        voiceActive[pad] = false;
+        voicePositions[pad] = 0.0;
     }
 
-    voice.envelope *= voice.decay;
-
-    if (voice.envelope < 0.0005f)
-        voice.active = false;
-
-    return sample * 0.75f;
+    return true;
 }
 
-void ResonixDrumAudioProcessor::processBlock(
+juce::String RESONIX_DRUMAudioProcessor::getSampleName(int pad) const
+{
+    if (pad < 0 || pad >= NUM_PADS)
+        return {};
+
+    const juce::ScopedLock lock(sampleLock);
+    return sampleNames[pad];
+}
+
+void RESONIX_DRUMAudioProcessor::processBlock(
     juce::AudioBuffer<float>& buffer,
-    juce::MidiBuffer& midiMessages
-)
+    juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
 
     buffer.clear();
 
-    // MIDI note input:
-    // Notes 36-51 trigger pads 1-16.
+    juce::MidiBuffer::Iterator iterator(midiMessages);
+    juce::MidiMessage message;
+    int samplePosition = 0;
 
-    for (const auto metadata : midiMessages)
+    while (iterator.getNextEvent(message, samplePosition))
     {
-        const auto message = metadata.getMessage();
-
         if (message.isNoteOn())
         {
-            const int note = message.getNoteNumber();
+            const int pad = message.getNoteNumber() - 36;
 
-            if (note >= 36 && note < 36 + numPads)
-                triggerPad(note - 36);
+            if (pad >= 0 && pad < NUM_PADS)
+                padTriggers[pad].store(true);
         }
     }
 
-    // Activate triggered voices.
-
-    for (int pad = 0; pad < numPads; ++pad)
+    for (int pad = 0; pad < NUM_PADS; ++pad)
     {
-        const size_t index =
-            static_cast<size_t>(pad);
-
-        if (pendingTriggers[index].exchange(false))
+        if (padTriggers[pad].exchange(false))
         {
-            auto& voice = voices[index];
-
-            voice.phase = 0.0;
-            voice.envelope = 1.0f;
-
-            voice.frequency =
-                (pad == 0)
-                    ? 52.0f
-                    : (pad == 4)
-                        ? 155.0f
-                        : 110.0f + static_cast<float>(pad) * 13.0f;
-
-            voice.decay =
-                (pad == 0)
-                    ? 0.99915f
-                    : ((pad % 4 == 2) ? 0.9965f : 0.9982f);
-
-            voice.noiseState =
-                0x12345678u
-                + static_cast<uint32_t>(pad * 7919);
-
-            voice.active = true;
+            voicePositions[pad] = 0.0;
+            phases[pad] = 0.0;
+            voiceLevels[pad] = 1.0f;
+            voiceActive[pad] = true;
         }
     }
 
+    const juce::ScopedLock lock(sampleLock);
+
+    const int outputChannels = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
-    const int numChannels = buffer.getNumChannels();
+    const double outputRate = getSampleRate();
 
-    // Render all active drum voices.
-
-    for (int sampleIndex = 0;
-         sampleIndex < numSamples;
-         ++sampleIndex)
+    for (int pad = 0; pad < NUM_PADS; ++pad)
     {
-        float mixed = 0.0f;
+        if (!voiceActive[pad])
+            continue;
 
-        for (int pad = 0; pad < numPads; ++pad)
+        auto& source = samples[pad];
+
+        if (source.getNumSamples() > 0 && sampleRates[pad] > 0.0)
         {
-            mixed += renderVoice(
-                pad,
-                voices[static_cast<size_t>(pad)]
-            );
+            const double rateRatio =
+                sampleRates[pad] / juce::jmax(1.0, outputRate);
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const int position =
+                    static_cast<int>(voicePositions[pad]);
+
+                if (position >= source.getNumSamples())
+                {
+                    voiceActive[pad] = false;
+                    break;
+                }
+
+                const int nextPosition = juce::jmin(
+                    position + 1, source.getNumSamples() - 1);
+
+                const float fraction = static_cast<float>(
+                    voicePositions[pad] - position);
+
+                for (int channel = 0; channel < outputChannels; ++channel)
+                {
+                    const int sourceChannel =
+                        juce::jmin(channel, source.getNumChannels() - 1);
+
+                    const float a = source.getSample(sourceChannel, position);
+                    const float b = source.getSample(sourceChannel, nextPosition);
+
+                    const float value = a + (b - a) * fraction;
+
+                    buffer.addSample(channel, i, value);
+                }
+
+                voicePositions[pad] += rateRatio;
+            }
         }
-
-        mixed = juce::jlimit(-1.0f, 1.0f, mixed);
-
-        for (int channel = 0;
-             channel < numChannels;
-             ++channel)
+        else
         {
-            buffer.setSample(
-                channel,
-                sampleIndex,
-                mixed
-            );
+            const double frequency = 50.0 + pad * 35.0;
+            const double phaseIncrement =
+                juce::MathConstants<double>::twoPi
+                * frequency / juce::jmax(1.0, outputRate);
+
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float envelope = voiceLevels[pad];
+
+                const float value = static_cast<float>(
+                    std::sin(phases[pad]) * envelope * 0.25);
+
+                for (int channel = 0; channel < outputChannels; ++channel)
+                    buffer.addSample(channel, i, value);
+
+                phases[pad] += phaseIncrement;
+                voiceLevels[pad] *= 0.997f;
+
+                if (voiceLevels[pad] < 0.001f)
+                {
+                    voiceActive[pad] = false;
+                    break;
+                }
+            }
         }
     }
+}
+
+const juce::String RESONIX_DRUMAudioProcessor::getName() const
+{
+    return "RESONIX DRUM";
+}
+
+bool RESONIX_DRUMAudioProcessor::acceptsMidi() const { return true; }
+bool RESONIX_DRUMAudioProcessor::producesMidi() const { return false; }
+bool RESONIX_DRUMAudioProcessor::isMidiEffect() const { return false; }
+
+double RESONIX_DRUMAudioProcessor::getTailLengthSeconds() const
+{
+    return 2.0;
+}
+
+int RESONIX_DRUMAudioProcessor::getNumPrograms() { return 1; }
+int RESONIX_DRUMAudioProcessor::getCurrentProgram() { return 0; }
+
+void RESONIX_DRUMAudioProcessor::setCurrentProgram(int) {}
+
+const juce::String RESONIX_DRUMAudioProcessor::getProgramName(int)
+{
+    return "Default";
+}
+
+void RESONIX_DRUMAudioProcessor::changeProgramName(
+    int, const juce::String&)
+{
+}
+
+void RESONIX_DRUMAudioProcessor::getStateInformation(
+    juce::MemoryBlock& destData)
+{
+    destData.reset();
+}
+
+void RESONIX_DRUMAudioProcessor::setStateInformation(
+    const void*, int)
+{
+}
+
+bool RESONIX_DRUMAudioProcessor::hasEditor() const
+{
+    return true;
 }
 
 juce::AudioProcessorEditor*
-ResonixDrumAudioProcessor::createEditor()
+RESONIX_DRUMAudioProcessor::createEditor()
 {
-    return new ResonixDrumAudioProcessorEditor(*this);
-}
-
-void ResonixDrumAudioProcessor::getStateInformation(
-    juce::MemoryBlock& destData
-)
-{
-    juce::MemoryOutputStream stream(destData, true);
-
-    stream.writeString("RESONIX_DRUM_STATE_01");
-}
-
-void ResonixDrumAudioProcessor::setStateInformation(
-    const void* data,
-    int sizeInBytes
-)
-{
-    juce::ignoreUnused(data, sizeInBytes);
+    return new RESONIX_DRUMAudioProcessorEditor(*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new ResonixDrumAudioProcessor();
+    return new RESONIX_DRUMAudioProcessor();
 }
