@@ -4,86 +4,56 @@
 #include <JuceHeader.h>
 #include <array>
 #include <atomic>
-#include <cstdint>
 
-class ResonixDrumAudioProcessor final : public juce::AudioProcessor
+class RESONIX_DRUMAudioProcessor : public juce::AudioProcessor
 {
 public:
-    ResonixDrumAudioProcessor();
-    ~ResonixDrumAudioProcessor() override = default;
+    RESONIX_DRUMAudioProcessor();
+    ~RESONIX_DRUMAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
-
-    void processBlock(
-        juce::AudioBuffer<float>& buffer,
-        juce::MidiBuffer& midiMessages
-    ) override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
-    bool hasEditor() const override { return true; }
+    bool hasEditor() const override;
 
-    const juce::String getName() const override
-    {
-        return JucePlugin_Name;
-    }
+    const juce::String getName() const override;
+    bool acceptsMidi() const override;
+    bool producesMidi() const override;
+    bool isMidiEffect() const override;
+    double getTailLengthSeconds() const override;
 
-    bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
-
-    double getTailLengthSeconds() const override
-    {
-        return 2.0;
-    }
-
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-
-    void setCurrentProgram(int) override {}
-
-    const juce::String getProgramName(int) override
-    {
-        return "Init";
-    }
-
-    void changeProgramName(int, const juce::String&) override {}
+    int getNumPrograms() override;
+    int getCurrentProgram() override;
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
+    void changeProgramName(int index, const juce::String& newName) override;
 
     void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
 
-    void setStateInformation(
-        const void* data,
-        int sizeInBytes
-    ) override;
-
-    void triggerPad(int padIndex) noexcept;
+    void triggerPad(int pad);
+    bool loadSample(int pad, const juce::File& file);
+    juce::String getSampleName(int pad) const;
 
 private:
-    struct DrumVoice
-    {
-        double phase = 0.0;
-        float envelope = 0.0f;
-        float frequency = 120.0f;
-        float decay = 0.9995f;
-        uint32_t noiseState = 0x12345678u;
-        bool active = false;
-    };
+    static constexpr int NUM_PADS = 16;
 
-    static constexpr int numPads = 16;
+    juce::AudioFormatManager formatManager;
 
-    std::array<std::atomic<bool>, numPads> pendingTriggers {};
-    std::array<DrumVoice, numPads> voices {};
+    std::array<juce::AudioBuffer<float>, NUM_PADS> samples;
+    std::array<double, NUM_PADS> sampleRates {};
+    std::array<double, NUM_PADS> voicePositions {};
+    std::array<double, NUM_PADS> phases {};
+    std::array<float, NUM_PADS> voiceLevels {};
+    std::array<bool, NUM_PADS> voiceActive {};
+    std::array<std::atomic<bool>, NUM_PADS> padTriggers;
+    std::array<juce::String, NUM_PADS> sampleNames;
 
-    double currentSampleRate = 44100.0;
+    juce::CriticalSection sampleLock;
 
-    float renderVoice(
-        int padIndex,
-        DrumVoice& voice
-    ) noexcept;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
-        ResonixDrumAudioProcessor
-    )
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RESONIX_DRUMAudioProcessor)
 };
