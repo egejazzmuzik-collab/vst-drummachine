@@ -20,7 +20,6 @@ private:
 
     juce::TextButton padButtons[16];
     juce::TextButton loadButton;
-
     juce::Label infoLabel;
 
     int selectedPad = 0;
