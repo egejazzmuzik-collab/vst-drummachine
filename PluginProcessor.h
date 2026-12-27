@@ -38,12 +38,72 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // Pad controls
+    // =================================================
+    // PAD CONTROLS
+    // =================================================
+
     void triggerPad(int pad);
+
     bool loadSample(int pad, const juce::File& file);
     juce::String getSampleName(int pad) const;
 
-    // Sequencer controls
+    // =================================================
+    // PAD PARAMETERS
+    // =================================================
+
+    enum class PadParameter
+    {
+        Gain,
+        Pitch,
+        Pan,
+        Gate,
+        Attack,
+        Hold,
+        Decay,
+        Sustain,
+        Release,
+        SampleStart,
+        SampleEnd,
+        FilterCutoff,
+        FilterResonance
+    };
+
+    struct PadSettings
+    {
+        float gain = 0.8f;
+        float pitch = 0.0f;
+        float pan = 0.0f;
+
+        float gate = 1000.0f;
+
+        float attack = 0.0f;
+        float hold = 0.0f;
+        float decay = 100.0f;
+        float sustain = 1.0f;
+        float release = 100.0f;
+
+        float sampleStart = 0.0f;
+        float sampleEnd = 1.0f;
+
+        float filterCutoff = 20000.0f;
+        float filterResonance = 0.1f;
+    };
+
+    void setPadParameter(
+        int pad,
+        PadParameter parameter,
+        float value);
+
+    float getPadParameter(
+        int pad,
+        PadParameter parameter) const;
+
+    PadSettings getPadSettings(int pad) const;
+
+    // =================================================
+    // SEQUENCER CONTROLS
+    // =================================================
+
     void setSequencerPlaying(bool shouldPlay);
     bool isSequencerPlaying() const;
 
@@ -61,33 +121,85 @@ private:
 
     juce::AudioFormatManager formatManager;
 
-    // Sample storage
+    // =================================================
+    // SAMPLE STORAGE
+    // =================================================
+
     std::array<juce::AudioBuffer<float>, NUM_PADS> samples;
     std::array<double, NUM_PADS> sampleRates {};
+
     std::array<double, NUM_PADS> voicePositions {};
     std::array<double, NUM_PADS> phases {};
+
     std::array<float, NUM_PADS> voiceLevels {};
     std::array<bool, NUM_PADS> voiceActive {};
 
     std::array<std::atomic<bool>, NUM_PADS> pendingTriggers;
+
     std::array<juce::String, NUM_PADS> sampleNames;
 
-    // Sequencer pattern: 16 pads x 16 steps
+    // =================================================
+    // INDIVIDUAL PAD PARAMETERS
+    // =================================================
+
+    struct AtomicPadSettings
+    {
+        std::atomic<float> gain { 0.8f };
+        std::atomic<float> pitch { 0.0f };
+        std::atomic<float> pan { 0.0f };
+
+        std::atomic<float> gate { 1000.0f };
+
+        std::atomic<float> attack { 0.0f };
+        std::atomic<float> hold { 0.0f };
+        std::atomic<float> decay { 100.0f };
+        std::atomic<float> sustain { 1.0f };
+        std::atomic<float> release { 100.0f };
+
+        std::atomic<float> sampleStart { 0.0f };
+        std::atomic<float> sampleEnd { 1.0f };
+
+        std::atomic<float> filterCutoff { 20000.0f };
+        std::atomic<float> filterResonance { 0.1f };
+    };
+
+    std::array<AtomicPadSettings, NUM_PADS> padSettings;
+
+    // =================================================
+    // ENVELOPE ENGINE
+    // =================================================
+
+    std::array<float, NUM_PADS> envelopeLevels {};
+    std::array<int, NUM_PADS> envelopeStages {};
+    std::array<double, NUM_PADS> envelopeTimers {};
+
+    // =================================================
+    // FILTER ENGINE
+    // =================================================
+
+    std::array<float, NUM_PADS> filterLeft {};
+    std::array<float, NUM_PADS> filterRight {};
+
+    // =================================================
+    // SEQUENCER PATTERN
+    // =================================================
+
     std::array<
         std::array<std::atomic<bool>, NUM_STEPS>,
         NUM_PADS
     > sequencerPattern;
 
-    // Sequencer transport
     std::atomic<bool> sequencerPlaying { false };
     std::atomic<double> bpm { 120.0 };
 
     std::atomic<int> currentSequencerStep { -1 };
     std::atomic<bool> sequencerResetRequested { false };
 
-    // Audio-thread timing
-    double samplesUntilNextStep = 0.0;
+    // =================================================
+    // AUDIO THREAD
+    // =================================================
 
+    double samplesUntilNextStep = 0.0;
     double outputSampleRate = 44100.0;
 
     mutable juce::CriticalSection sampleLock;
