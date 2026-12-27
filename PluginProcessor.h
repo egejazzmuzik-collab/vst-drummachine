@@ -4,6 +4,7 @@
 #include <JuceHeader.h>
 #include <array>
 #include <atomic>
+#include <vector>
 
 class ResonixDrumAudioProcessor : public juce::AudioProcessor
 {
@@ -48,7 +49,7 @@ public:
     juce::String getSampleName(int pad) const;
 
     // =================================================
-    // PAD PARAMETERS
+    // BASIC PAD PARAMETERS
     // =================================================
 
     enum class PadParameter
@@ -101,6 +102,96 @@ public:
     PadSettings getPadSettings(int pad) const;
 
     // =================================================
+    // PAD EFFECT PARAMETERS
+    // =================================================
+
+    enum class PadEffectParameter
+    {
+        EqLow,
+        EqMid,
+        EqHigh,
+
+        SaturationDrive,
+        SaturationTone,
+        SaturationMix,
+
+        TransientAttack,
+        TransientSustain,
+
+        ReverbSend,
+        DelaySend
+    };
+
+    struct PadEffectSettings
+    {
+        float eqLow = 0.0f;
+        float eqMid = 0.0f;
+        float eqHigh = 0.0f;
+
+        float saturationDrive = 0.0f;
+        float saturationTone = 0.5f;
+        float saturationMix = 0.0f;
+
+        float transientAttack = 0.0f;
+        float transientSustain = 0.0f;
+
+        float reverbSend = 0.0f;
+        float delaySend = 0.0f;
+    };
+
+    void setPadEffectParameter(
+        int pad,
+        PadEffectParameter parameter,
+        float value);
+
+    float getPadEffectParameter(
+        int pad,
+        PadEffectParameter parameter) const;
+
+    PadEffectSettings getPadEffectSettings(int pad) const;
+
+    // =================================================
+    // GLOBAL REVERB AND DELAY PARAMETERS
+    // =================================================
+
+    enum class GlobalEffectParameter
+    {
+        ReverbRoom,
+        ReverbDecay,
+        ReverbSize,
+        ReverbDamping,
+        ReverbMix,
+
+        DelayTime,
+        DelayFeedback,
+        DelayPingPong,
+        DelayMix
+    };
+
+    struct GlobalEffectSettings
+    {
+        float reverbRoom = 0.5f;
+        float reverbDecay = 2.0f;
+        float reverbSize = 0.5f;
+        float reverbDamping = 0.5f;
+        float reverbMix = 0.0f;
+
+        float delayTime = 350.0f;
+        float delayFeedback = 0.35f;
+        float delayPingPong = 0.0f;
+        float delayMix = 0.0f;
+    };
+
+    void setGlobalEffectParameter(
+        GlobalEffectParameter parameter,
+        float value);
+
+    float getGlobalEffectParameter(
+        GlobalEffectParameter parameter) const;
+
+    GlobalEffectSettings getGlobalEffectSettings() const;
+
+    // =================================================
     // SEQUENCER CONTROLS
     // =================================================
 
@@ -119,11 +210,11 @@ private:
     static constexpr int NUM_PADS = 16;
     static constexpr int NUM_STEPS = 16;
 
-    juce::AudioFormatManager formatManager;
-
     // =================================================
     // SAMPLE STORAGE
     // =================================================
+
+    juce::AudioFormatManager formatManager;
 
     std::array<juce::AudioBuffer<float>, NUM_PADS> samples;
     std::array<double, NUM_PADS> sampleRates {};
@@ -139,7 +230,7 @@ private:
     std::array<juce::String, NUM_PADS> sampleNames;
 
     // =================================================
-    // INDIVIDUAL PAD PARAMETERS
+    // BASIC PAD SETTINGS
     // =================================================
 
     struct AtomicPadSettings
@@ -166,6 +257,49 @@ private:
     std::array<AtomicPadSettings, NUM_PADS> padSettings;
 
     // =================================================
+    // PAD EFFECT SETTINGS
+    // =================================================
+
+    struct AtomicPadEffectSettings
+    {
+        std::atomic<float> eqLow { 0.0f };
+        std::atomic<float> eqMid { 0.0f };
+        std::atomic<float> eqHigh { 0.0f };
+
+        std::atomic<float> saturationDrive { 0.0f };
+        std::atomic<float> saturationTone { 0.5f };
+        std::atomic<float> saturationMix { 0.0f };
+
+        std::atomic<float> transientAttack { 0.0f };
+        std::atomic<float> transientSustain { 0.0f };
+
+        std::atomic<float> reverbSend { 0.0f };
+        std::atomic<float> delaySend { 0.0f };
+    };
+
+    std::array<AtomicPadEffectSettings, NUM_PADS> padEffectSettings;
+
+    // =================================================
+    // GLOBAL EFFECT SETTINGS
+    // =================================================
+
+    struct AtomicGlobalEffectSettings
+    {
+        std::atomic<float> reverbRoom { 0.5f };
+        std::atomic<float> reverbDecay { 2.0f };
+        std::atomic<float> reverbSize { 0.5f };
+        std::atomic<float> reverbDamping { 0.5f };
+        std::atomic<float> reverbMix { 0.0f };
+
+        std::atomic<float> delayTime { 350.0f };
+        std::atomic<float> delayFeedback { 0.35f };
+        std::atomic<float> delayPingPong { 0.0f };
+        std::atomic<float> delayMix { 0.0f };
+    };
+
+    AtomicGlobalEffectSettings globalEffectSettings;
+
+    // =================================================
     // ENVELOPE ENGINE
     // =================================================
 
@@ -174,11 +308,68 @@ private:
     std::array<double, NUM_PADS> envelopeTimers {};
 
     // =================================================
-    // FILTER ENGINE
+    // BASIC FILTER ENGINE
     // =================================================
 
     std::array<float, NUM_PADS> filterLeft {};
     std::array<float, NUM_PADS> filterRight {};
+
+    // =================================================
+    // EQ FILTER STATE
+    // =================================================
+
+    struct BiquadState
+    {
+        float x1 = 0.0f;
+        float x2 = 0.0f;
+        float y1 = 0.0f;
+        float y2 = 0.0f;
+    };
+
+    // Three EQ bands, stereo, per pad.
+    std::array<
+        std::array<std::array<BiquadState, 2>, 3>,
+        NUM_PADS
+    > eqStates {};
+
+    // =================================================
+    // SATURATION STATE
+    // =================================================
+
+    std::array<float, NUM_PADS> saturationToneLeft {};
+    std::array<float, NUM_PADS> saturationToneRight {};
+
+    // =================================================
+    // TRANSIENT SHAPER STATE
+    // =================================================
+
+    std::array<float, NUM_PADS> transientEnvelopeLeft {};
+    std::array<float, NUM_PADS> transientEnvelopeRight {};
+
+    std::array<float, NUM_PADS> transientPreviousLeft {};
+    std::array<float, NUM_PADS> transientPreviousRight {};
+
+    // =================================================
+    // REVERB ENGINE
+    // =================================================
+
+    // Four stereo delay lines for the reverb network.
+    std::array<std::vector<float>, 4> reverbBuffersLeft;
+    std::array<std::vector<float>, 4> reverbBuffersRight;
+
+    std::array<int, 4> reverbPositions {};
+
+    std::array<float, 4> reverbDampingLeft {};
+    std::array<float, 4> reverbDampingRight {};
+
+    // =================================================
+    // DELAY ENGINE
+    // =================================================
+
+    std::vector<float> delayBufferLeft;
+    std::vector<float> delayBufferRight;
+
+    int delayWritePosition = 0;
 
     // =================================================
     // SEQUENCER PATTERN
