@@ -1,7 +1,6 @@
 
 #include "PluginEditor.h"
 
-//==============================================================
 ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     ResonixDrumAudioProcessor& processor)
     : AudioProcessorEditor(processor),
@@ -13,36 +12,38 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     for (int pad = 0; pad < 16; ++pad)
     {
         padButtons[pad].setButtonText("PAD " + juce::String(pad + 1));
+        padButtons[pad].setClickingTogglesState(false);
+
+        padButtons[pad].onClick = [this, pad]()
+        {
+            selectPad(pad);
+            audioProcessor.triggerPad(pad);
+        };
+
         padButtons[pad].setColour(
             juce::TextButton::buttonColourId,
-            juce::Colour(55, 57, 65));
+            juce::Colour(0xff292d32));
 
         padButtons[pad].setColour(
             juce::TextButton::textColourOffId,
             juce::Colours::white);
 
-        padButtons[pad].onClick = [this, pad]()
-        {
-            selectedPad = pad;
-            audioProcessor.triggerPad(pad);
-            updateInfoLabel();
-        };
-
         addAndMakeVisible(padButtons[pad]);
     }
 
-    // LOAD BUTTON
+    // LOAD SAMPLE BUTTON
     loadButton.setButtonText("LOAD SAMPLE");
+
     loadButton.onClick = [this]()
     {
         fileChooser = std::make_unique<juce::FileChooser>(
-            "Select an audio sample",
+            "Select a sample",
             juce::File{},
             "*.wav;*.aif;*.aiff;*.flac;*.ogg");
 
         fileChooser->launchAsync(
-            juce::FileBrowserComponent::openMode |
-            juce::FileBrowserComponent::canSelectFiles,
+            juce::FileBrowserComponent::openMode
+                | juce::FileBrowserComponent::canSelectFiles,
             [this](const juce::FileChooser& chooser)
             {
                 const juce::File file = chooser.getResult();
@@ -50,17 +51,17 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
                 if (file.existsAsFile())
                 {
                     if (audioProcessor.loadSample(selectedPad, file))
+                    {
                         updateInfoLabel();
+                    }
                 }
-
-                fileChooser.reset();
             });
     };
 
     addAndMakeVisible(loadButton);
 
-    // INFO LABEL
-    infoLabel.setText("Select a pad and load a sample.", juce::dontSendNotification);
+    // SAMPLE INFORMATION
+    infoLabel.setText("No sample loaded", juce::dontSendNotification);
     infoLabel.setColour(
         juce::Label::textColourId,
         juce::Colours::white);
@@ -69,29 +70,17 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     addAndMakeVisible(infoLabel);
 
     // PLAY BUTTON
-    playButton.setButtonText("PLAY");
-    playButton.setColour(
-        juce::TextButton::buttonColourId,
-        juce::Colour(236, 100, 38));
-
     playButton.onClick = [this]()
     {
         audioProcessor.setSequencerPlaying(true);
-        updateStepDisplay();
     };
 
     addAndMakeVisible(playButton);
 
     // STOP BUTTON
-    stopButton.setButtonText("STOP");
-    stopButton.setColour(
-        juce::TextButton::buttonColourId,
-        juce::Colour(75, 75, 80));
-
     stopButton.onClick = [this]()
     {
         audioProcessor.setSequencerPlaying(false);
-        updateStepDisplay();
     };
 
     addAndMakeVisible(stopButton);
@@ -110,11 +99,13 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     bpmSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight,
         false,
-        60,
+        55,
         25);
 
     bpmSlider.setRange(60.0, 240.0, 1.0);
-    bpmSlider.setValue(audioProcessor.getBpm());
+    bpmSlider.setValue(
+        audioProcessor.getBpm(),
+        juce::dontSendNotification);
 
     bpmSlider.onValueChange = [this]()
     {
@@ -123,102 +114,214 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
 
     addAndMakeVisible(bpmSlider);
 
-    // 16 x 16 STEP SEQUENCER
-    for (int pad = 0; pad < 16; ++pad)
+    // SINGLE SELECTED PAD SEQUENCER
+    for (int step = 0; step < 16; ++step)
     {
-        for (int step = 0; step < 16; ++step)
+        stepButtons[step].setButtonText(
+            juce::String(step + 1));
+
+        stepButtons[step].setClickingTogglesState(true);
+
+        stepButtons[step].setColour(
+            juce::TextButton::buttonColourId,
+            juce::Colour(0xff292d32));
+
+        stepButtons[step].setColour(
+            juce::TextButton::buttonOnColourId,
+            juce::Colour(0xff00bfa5));
+
+        stepButtons[step].setColour(
+            juce::TextButton::textColourOffId,
+            juce::Colours::white);
+
+        stepButtons[step].setColour(
+            juce::TextButton::textColourOnId,
+            juce::Colours::black);
+
+        stepButtons[step].onClick = [this, step]()
         {
-            auto& button = stepButtons[pad][step];
+            audioProcessor.setStep(
+                selectedPad,
+                step,
+                stepButtons[step].getToggleState());
 
-            button.setButtonText(juce::String(step + 1));
-            button.setClickingTogglesState(true);
+            updateStepDisplay();
+        };
 
-            button.setColour(
-                juce::TextButton::buttonColourId,
-                juce::Colour(55, 57, 65));
-
-            button.setColour(
-                juce::TextButton::buttonOnColourId,
-                juce::Colour(236, 100, 38));
-
-            button.setColour(
-                juce::TextButton::textColourOffId,
-                juce::Colours::white);
-
-            button.setColour(
-                juce::TextButton::textColourOnId,
-                juce::Colours::white);
-
-            button.onClick = [this, pad, step]()
-            {
-                const bool enabled =
-                    stepButtons[pad][step].getToggleState();
-
-                audioProcessor.setStep(pad, step, enabled);
-                updateStepDisplay();
-            };
-
-            addAndMakeVisible(button);
-        }
+        addAndMakeVisible(stepButtons[step]);
     }
 
-    updateInfoLabel();
+    selectPad(0);
+
     startTimerHz(30);
 }
 
-//==============================================================
+
+// PAD SELECTION
+void ResonixDrumAudioProcessorEditor::selectPad(int pad)
+{
+    if (pad < 0 || pad >= 16)
+        return;
+
+    selectedPad = pad;
+
+    updatePadDisplay();
+    updateInfoLabel();
+    updateStepDisplay();
+
+    repaint();
+}
+
+
+// UPDATE PAD DISPLAY
+void ResonixDrumAudioProcessorEditor::updatePadDisplay()
+{
+    for (int pad = 0; pad < 16; ++pad)
+    {
+        if (pad == selectedPad)
+        {
+            padButtons[pad].setColour(
+                juce::TextButton::buttonColourId,
+                juce::Colour(0xff00a995));
+
+            padButtons[pad].setColour(
+                juce::TextButton::textColourOffId,
+                juce::Colours::black);
+        }
+        else
+        {
+            padButtons[pad].setColour(
+                juce::TextButton::buttonColourId,
+                juce::Colour(0xff292d32));
+
+            padButtons[pad].setColour(
+                juce::TextButton::textColourOffId,
+                juce::Colours::white);
+        }
+    }
+}
+
+
+// UPDATE SAMPLE INFORMATION
+void ResonixDrumAudioProcessorEditor::updateInfoLabel()
+{
+    const juce::String sampleName =
+        audioProcessor.getSampleName(selectedPad);
+
+    if (sampleName.isEmpty())
+    {
+        infoLabel.setText(
+            "PAD " + juce::String(selectedPad + 1)
+                + " - No sample loaded",
+            juce::dontSendNotification);
+    }
+    else
+    {
+        infoLabel.setText(
+            "PAD " + juce::String(selectedPad + 1)
+                + " - " + sampleName,
+            juce::dontSendNotification);
+    }
+}
+
+
+// UPDATE SEQUENCER DISPLAY
+void ResonixDrumAudioProcessorEditor::updateStepDisplay()
+{
+    const int currentStep = audioProcessor.getCurrentStep();
+
+    for (int step = 0; step < 16; ++step)
+    {
+        const bool active =
+            audioProcessor.getStep(selectedPad, step);
+
+        stepButtons[step].setToggleState(
+            active,
+            juce::dontSendNotification);
+
+        if (currentStep == step
+            && audioProcessor.isSequencerPlaying())
+        {
+            stepButtons[step].setColour(
+                juce::TextButton::buttonColourId,
+                juce::Colour(0xffffa726));
+        }
+        else
+        {
+            stepButtons[step].setColour(
+                juce::TextButton::buttonColourId,
+                juce::Colour(0xff292d32));
+        }
+    }
+
+    updatePadDisplay();
+}
+
+
+// TIMER
+void ResonixDrumAudioProcessorEditor::timerCallback()
+{
+    updateStepDisplay();
+}
+
+
+// PAINT
 void ResonixDrumAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(28, 29, 34));
+    g.fillAll(juce::Colour(0xff171a1e));
 
     g.setColour(juce::Colours::white);
-    g.setFont(24.0f);
+    g.setFont(25.0f);
     g.drawText(
         "RESONIX DRUM",
+        30,
         20,
-        15,
-        260,
-        35,
+        400,
+        40,
         juce::Justification::centredLeft);
 
-    g.setColour(juce::Colour(236, 100, 38));
-    g.fillRect(20, 55, 1060, 2);
+    g.setColour(juce::Colour(0xff00bfa5));
+    g.fillRect(30, 68, 1040, 2);
 
     g.setColour(juce::Colours::white);
     g.setFont(16.0f);
+
     g.drawText(
         "PADS",
-        20,
-        75,
+        30,
+        85,
         250,
         25,
         juce::Justification::centredLeft);
 
     g.drawText(
-        "STEP SEQUENCER",
-        300,
-        75,
-        400,
+        "SAMPLE",
+        30,
+        390,
+        250,
         25,
         juce::Justification::centredLeft);
 
-    g.setColour(juce::Colour(90, 90, 95));
     g.drawText(
-        "1 - 16",
+        "SEQUENCER",
+        30,
+        485,
         300,
-        115,
-        620,
-        20,
+        25,
         juce::Justification::centredLeft);
 }
 
-//==============================================================
+
+// RESIZE
 void ResonixDrumAudioProcessorEditor::resized()
 {
     // PAD GRID
-    const int padWidth = 125;
+    const int padWidth = 115;
     const int padHeight = 55;
     const int padGap = 8;
+
+    const int padStartX = 30;
+    const int padStartY = 120;
 
     for (int pad = 0; pad < 16; ++pad)
     {
@@ -226,63 +329,64 @@ void ResonixDrumAudioProcessorEditor::resized()
         const int row = pad / 4;
 
         padButtons[pad].setBounds(
-            20 + column * (padWidth + padGap),
-            145 + row * (padHeight + padGap),
+            padStartX + column * (padWidth + padGap),
+            padStartY + row * (padHeight + 7),
             padWidth,
             padHeight);
     }
 
-    loadButton.setBounds(20, 405, 524, 40);
-    infoLabel.setBounds(20, 455, 524, 45);
+    // SAMPLE AREA
+    infoLabel.setBounds(30, 420, 480, 28);
+    loadButton.setBounds(30, 455, 180, 30);
 
-    // TRANSPORT CONTROLS
-    playButton.setBounds(300, 105, 90, 32);
-    stopButton.setBounds(400, 105, 90, 32);
+    // TRANSPORT
+    playButton.setBounds(30, 515, 90, 32);
+    stopButton.setBounds(130, 515, 90, 32);
 
-    bpmLabel.setBounds(510, 105, 50, 32);
-    bpmSlider.setBounds(565, 105, 300, 32);
+    // SEQUENCER
+    const int stepWidth = 43;
+    const int stepHeight = 38;
+    const int stepGap = 5;
 
-    // STEP GRID
-    const int stepWidth = 36;
-    const int stepHeight = 25;
-    const int stepGap = 3;
+    const int stepStartX = 30;
+    const int stepStartY = 555;
 
-    for (int pad = 0; pad < 16; ++pad)
+    for (int step = 0; step < 16; ++step)
     {
-        for (int step = 0; step < 16; ++step)
-        {
-            stepButtons[pad][step].setBounds(
-                300 + step * (stepWidth + stepGap),
-                145 + pad * (stepHeight + stepGap),
-                stepWidth,
-                stepHeight);
-        }
+        stepButtons[step].setBounds(
+            stepStartX + step * (stepWidth + stepGap),
+            stepStartY,
+            stepWidth,
+            stepHeight);
     }
+
+    // BPM - RIGHT SIDE OF SEQUENCER
+    bpmLabel.setBounds(820, 555, 45, 30);
+    bpmSlider.setBounds(870, 555, 200, 30);
 }
 
-//==============================================================
+
+// DRAG AND DROP CHECK
 bool ResonixDrumAudioProcessorEditor::isInterestedInFileDrag(
     const juce::StringArray& files)
 {
-    for (const auto& path : files)
-    {
-        const juce::File file(path);
-        const juce::String extension = file.getFileExtension().toLowerCase();
+    if (files.isEmpty())
+        return false;
 
-        if (extension == ".wav" ||
-            extension == ".aif" ||
-            extension == ".aiff" ||
-            extension == ".flac" ||
-            extension == ".ogg")
-        {
-            return true;
-        }
-    }
+    const juce::File file(files[0]);
 
-    return false;
+    const juce::String extension =
+        file.getFileExtension().toLowerCase();
+
+    return extension == ".wav"
+        || extension == ".aif"
+        || extension == ".aiff"
+        || extension == ".flac"
+        || extension == ".ogg";
 }
 
-//==============================================================
+
+// FILE DROP
 void ResonixDrumAudioProcessorEditor::filesDropped(
     const juce::StringArray& files,
     int x,
@@ -297,100 +401,13 @@ void ResonixDrumAudioProcessorEditor::filesDropped(
         {
             const juce::File file(files[0]);
 
-            if (file.existsAsFile())
+            if (audioProcessor.loadSample(pad, file))
             {
-                if (audioProcessor.loadSample(pad, file))
-                {
-                    selectedPad = pad;
-                    updateInfoLabel();
-                }
+                selectPad(pad);
+                updateInfoLabel();
             }
 
             return;
-        }
-    }
-}
-
-//==============================================================
-void ResonixDrumAudioProcessorEditor::updateInfoLabel()
-{
-    const juce::String sampleName =
-        audioProcessor.getSampleName(selectedPad);
-
-    if (sampleName.isEmpty())
-    {
-        infoLabel.setText(
-            "PAD " + juce::String(selectedPad + 1) + " - No sample loaded",
-            juce::dontSendNotification);
-    }
-    else
-    {
-        infoLabel.setText(
-            "PAD " + juce::String(selectedPad + 1) + " - " + sampleName,
-            juce::dontSendNotification);
-    }
-}
-
-//==============================================================
-void ResonixDrumAudioProcessorEditor::timerCallback()
-{
-    updateStepDisplay();
-}
-
-//==============================================================
-void ResonixDrumAudioProcessorEditor::updateStepDisplay()
-{
-    const int currentStep = audioProcessor.getCurrentStep();
-    const bool playing = audioProcessor.isSequencerPlaying();
-
-    if (currentStep == displayedStep && playing)
-        return;
-
-    displayedStep = currentStep;
-
-    for (int pad = 0; pad < 16; ++pad)
-    {
-        for (int step = 0; step < 16; ++step)
-        {
-            auto& button = stepButtons[pad][step];
-
-            const bool enabled = audioProcessor.getStep(pad, step);
-            const bool isCurrentStep = playing && step == currentStep;
-
-            if (isCurrentStep)
-            {
-                button.setColour(
-                    juce::TextButton::buttonColourId,
-                    juce::Colour(245, 190, 55));
-
-                button.setColour(
-                    juce::TextButton::buttonOnColourId,
-                    juce::Colour(245, 190, 55));
-            }
-            else if (enabled)
-            {
-                button.setColour(
-                    juce::TextButton::buttonColourId,
-                    juce::Colour(236, 100, 38));
-
-                button.setColour(
-                    juce::TextButton::buttonOnColourId,
-                    juce::Colour(236, 100, 38));
-            }
-            else
-            {
-                button.setColour(
-                    juce::TextButton::buttonColourId,
-                    juce::Colour(55, 57, 65));
-
-                button.setColour(
-                    juce::TextButton::buttonOnColourId,
-                    juce::Colour(55, 57, 65));
-            }
-
-            button.setToggleState(
-                enabled,
-                juce::dontSendNotification);
         }
     }
 }
