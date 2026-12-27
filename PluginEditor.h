@@ -29,30 +29,41 @@ public:
 private:
     ResonixDrumAudioProcessor& audioProcessor;
 
-    // Pad controls
+    // 16 pad buttons
     juce::TextButton padButtons[16];
+
+    // Sample loading and information
     juce::TextButton loadButton;
     juce::Label infoLabel;
 
-    // Transport controls
+    // Transport
     juce::TextButton playButton { "PLAY" };
     juce::TextButton stopButton { "STOP" };
 
-    // BPM controls
+    // BPM
     juce::Label bpmLabel;
     juce::Slider bpmSlider;
 
-    // Sequencer controls
-    juce::TextButton stepButtons[16][16];
+    // Selected pad sequencer
+    juce::TextButton stepButtons[16];
 
+    // Selected pad
     int selectedPad = 0;
+
+    // Current sequencer step
     int displayedStep = -1;
 
+    // File chooser
     std::unique_ptr<juce::FileChooser> fileChooser;
 
+    // Interface functions
+    void selectPad(int pad);
+    void updatePadDisplay();
     void updateInfoLabel();
-    void timerCallback() override;
     void updateStepDisplay();
+
+    // Timer
+    void timerCallback() override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
         ResonixDrumAudioProcessorEditor)
