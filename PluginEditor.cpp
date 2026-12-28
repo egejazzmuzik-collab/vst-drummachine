@@ -1,5 +1,6 @@
 
 #include "PluginEditor.h"
+#include <cmath>
 
 // =====================================================
 // CONSTRUCTOR
@@ -10,7 +11,7 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     : AudioProcessorEditor(&processor),
       audioProcessor(processor)
 {
-    setSize(1100, 650);
+    setSize(1500, 800);
 
     // -------------------------------------------------
     // PAD BUTTONS
@@ -71,15 +72,18 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
 
                 if (file.existsAsFile())
                 {
-                    audioProcessor.loadSample(selectedPad, file);
-                    updateInfoLabel();
+                    if (audioProcessor.loadSample(selectedPad, file))
+                        updateInfoLabel();
                 }
             });
     };
 
     addAndMakeVisible(loadButton);
 
-    infoLabel.setText("No sample loaded", juce::dontSendNotification);
+    infoLabel.setText(
+        "No sample loaded",
+        juce::dontSendNotification);
+
     infoLabel.setColour(
         juce::Label::textColourId,
         juce::Colours::lightgrey);
@@ -119,7 +123,9 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
 
     addAndMakeVisible(bpmLabel);
 
-    bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    bpmSlider.setSliderStyle(
+        juce::Slider::LinearHorizontal);
+
     bpmSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight,
         false,
@@ -127,6 +133,7 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
         22);
 
     bpmSlider.setRange(60.0, 240.0, 1.0);
+
     bpmSlider.setValue(
         audioProcessor.getBpm(),
         juce::dontSendNotification);
@@ -175,10 +182,22 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     }
 
     // -------------------------------------------------
-    // PAD PARAMETERS
+    // BASIC PAD PARAMETERS
     // -------------------------------------------------
 
     setupParameterControls();
+
+    // -------------------------------------------------
+    // PAD EFFECT PARAMETERS
+    // -------------------------------------------------
+
+    setupPadEffectControls();
+
+    // -------------------------------------------------
+    // GLOBAL EFFECT PARAMETERS
+    // -------------------------------------------------
+
+    setupGlobalEffectControls();
 
     selectPad(0);
 
@@ -194,43 +213,65 @@ void ResonixDrumAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillAll(juce::Colour(0xff171b22));
 
     g.setColour(juce::Colours::white);
-    g.setFont(24.0f);
+    g.setFont(25.0f);
 
     g.drawText(
         "RESONIX DRUM",
-        30,
-        20,
-        400,
-        35,
+        30, 20, 400, 35,
         juce::Justification::left);
 
     g.setColour(juce::Colour(0xffec6426));
-    g.fillRect(30, 65, 1040, 2);
+    g.fillRect(30, 65, 1440, 2);
 
     g.setColour(juce::Colours::white);
     g.setFont(16.0f);
 
     g.drawText(
         "PADS",
-        30,
-        85,
-        450,
-        25,
+        30, 85, 400, 25,
         juce::Justification::left);
 
     g.drawText(
         "PAD PARAMETERS",
-        520,
-        65,
-        550,
-        25,
+        500, 85, 300, 25,
+        juce::Justification::left);
+
+    g.drawText(
+        "PAD EFFECTS",
+        820, 85, 300, 25,
+        juce::Justification::left);
+
+    g.drawText(
+        "GLOBAL EFFECTS",
+        1140, 85, 300, 25,
         juce::Justification::left);
 
     g.setColour(juce::Colour(0xff454b55));
-    g.drawHorizontalLine(525, 90.0f, 1070.0f);
 
-    g.setColour(juce::Colour(0xff454b55));
-    g.drawHorizontalLine(30, 535.0f, 1070.0f);
+    g.drawHorizontalLine(115, 500.0f, 1470.0f);
+    g.drawHorizontalLine(115, 30.0f, 460.0f);
+    g.drawHorizontalLine(590, 30.0f, 460.0f);
+
+    g.drawVerticalLine(805, 90.0f, 740.0f);
+    g.drawVerticalLine(1125, 90.0f, 740.0f);
+
+    g.setColour(juce::Colour(0xffec6426));
+    g.setFont(12.0f);
+
+    g.drawText(
+        "BASIC SOUND",
+        500, 115, 300, 20,
+        juce::Justification::left);
+
+    g.drawText(
+        "EQ / SATURATION / TRANSIENT",
+        820, 115, 300, 20,
+        juce::Justification::left);
+
+    g.drawText(
+        "REVERB / DELAY",
+        1140, 115, 300, 20,
+        juce::Justification::left);
 }
 
 // =====================================================
@@ -243,8 +284,8 @@ void ResonixDrumAudioProcessorEditor::resized()
     // PADS
     // -------------------------------------------------
 
-    const int padWidth = 105;
-    const int padHeight = 55;
+    const int padWidth = 100;
+    const int padHeight = 52;
     const int padGapX = 8;
     const int padGapY = 9;
 
@@ -255,7 +296,7 @@ void ResonixDrumAudioProcessorEditor::resized()
 
         padButtons[i].setBounds(
             30 + column * (padWidth + padGapX),
-            120 + row * (padHeight + padGapY),
+            125 + row * (padHeight + padGapY),
             padWidth,
             padHeight);
     }
@@ -264,18 +305,18 @@ void ResonixDrumAudioProcessorEditor::resized()
     // SAMPLE
     // -------------------------------------------------
 
-    infoLabel.setBounds(30, 385, 440, 25);
+    infoLabel.setBounds(30, 385, 430, 25);
     loadButton.setBounds(30, 420, 180, 38);
 
     // -------------------------------------------------
     // TRANSPORT
     // -------------------------------------------------
 
-    playButton.setBounds(30, 475, 100, 38);
-    stopButton.setBounds(140, 475, 100, 38);
+    playButton.setBounds(30, 490, 95, 38);
+    stopButton.setBounds(135, 490, 95, 38);
 
-    bpmLabel.setBounds(270, 475, 45, 38);
-    bpmSlider.setBounds(315, 475, 170, 38);
+    bpmLabel.setBounds(250, 490, 45, 38);
+    bpmSlider.setBounds(295, 490, 165, 38);
 
     // -------------------------------------------------
     // SEQUENCER
@@ -284,44 +325,88 @@ void ResonixDrumAudioProcessorEditor::resized()
     for (int i = 0; i < 16; ++i)
     {
         stepButtons[i].setBounds(
-            30 + i * 34,
-            565,
-            29,
+            30 + i * 27,
+            625,
+            24,
             35);
     }
 
     // -------------------------------------------------
-    // PARAMETERS
+    // BASIC PARAMETERS
+    // Two columns
     // -------------------------------------------------
 
-    const int columnWidth = 265;
-    const int rowHeight = 58;
+    const int basicColumnWidth = 145;
+    const int basicRowHeight = 78;
 
     for (int i = 0; i < NUM_CONTROLS; ++i)
     {
         const int column = i / 7;
         const int row = i % 7;
 
-        const int x = 520 + column * 275;
-        const int y = 100 + row * rowHeight;
+        const int x = 500 + column * 150;
+        const int y = 145 + row * basicRowHeight;
 
         parameterLabels[i].setBounds(
-            x,
-            y,
-            190,
-            20);
+            x, y, 105, 19);
 
         parameterValueLabels[i].setBounds(
-            x + 190,
-            y,
-            75,
-            20);
+            x + 105, y, 40, 19);
 
         parameterSliders[i].setBounds(
-            x,
-            y + 21,
-            columnWidth,
-            28);
+            x, y + 22, basicColumnWidth, 27);
+    }
+
+    // -------------------------------------------------
+    // PAD EFFECT PARAMETERS
+    // Two columns
+    // -------------------------------------------------
+
+    const int padFxColumnWidth = 145;
+    const int padFxRowHeight = 92;
+
+    for (int i = 0; i < NUM_PAD_EFFECT_CONTROLS; ++i)
+    {
+        const int column = i / 5;
+        const int row = i % 5;
+
+        const int x = 820 + column * 150;
+        const int y = 145 + row * padFxRowHeight;
+
+        padEffectLabels[i].setBounds(
+            x, y, 105, 19);
+
+        padEffectValueLabels[i].setBounds(
+            x + 105, y, 40, 19);
+
+        padEffectSliders[i].setBounds(
+            x, y + 23, padFxColumnWidth, 27);
+    }
+
+    // -------------------------------------------------
+    // GLOBAL EFFECT PARAMETERS
+    // Two columns
+    // -------------------------------------------------
+
+    const int globalColumnWidth = 145;
+    const int globalRowHeight = 92;
+
+    for (int i = 0; i < NUM_GLOBAL_EFFECT_CONTROLS; ++i)
+    {
+        const int column = i / 5;
+        const int row = i % 5;
+
+        const int x = 1140 + column * 150;
+        const int y = 145 + row * globalRowHeight;
+
+        globalEffectLabels[i].setBounds(
+            x, y, 105, 19);
+
+        globalEffectValueLabels[i].setBounds(
+            x + 105, y, 40, 19);
+
+        globalEffectSliders[i].setBounds(
+            x, y + 23, globalColumnWidth, 27);
     }
 }
 
@@ -336,7 +421,6 @@ bool ResonixDrumAudioProcessorEditor::isInterestedInFileDrag(
         return false;
 
     const juce::File file(files[0]);
-
     const auto extension = file.getFileExtension().toLowerCase();
 
     return extension == ".wav"
@@ -385,6 +469,8 @@ void ResonixDrumAudioProcessorEditor::selectPad(int pad)
     updatePadDisplay();
     updateInfoLabel();
     updateParameterDisplay();
+    updatePadEffectDisplay();
+    updateGlobalEffectDisplay();
     updateStepDisplay();
 }
 
@@ -450,7 +536,50 @@ void ResonixDrumAudioProcessorEditor::updateStepDisplay()
 }
 
 // =====================================================
-// PARAMETER CONTROLS
+// SHARED SLIDER STYLE
+// =====================================================
+
+static void styleResonixSlider(juce::Slider& slider)
+{
+    slider.setSliderStyle(juce::Slider::LinearHorizontal);
+
+    slider.setTextBoxStyle(
+        juce::Slider::NoTextBox,
+        false,
+        0,
+        0);
+
+    slider.setColour(
+        juce::Slider::trackColourId,
+        juce::Colour(0xffec6426));
+
+    slider.setColour(
+        juce::Slider::thumbColourId,
+        juce::Colours::white);
+
+    slider.setColour(
+        juce::Slider::backgroundColourId,
+        juce::Colour(0xff353b45));
+}
+
+static void styleResonixLabel(
+    juce::Label& label,
+    bool valueLabel = false)
+{
+    label.setColour(
+        juce::Label::textColourId,
+        valueLabel
+            ? juce::Colour(0xffffb45c)
+            : juce::Colours::white);
+
+    label.setFont(11.0f);
+
+    if (valueLabel)
+        label.setJustificationType(juce::Justification::right);
+}
+
+// =====================================================
+// BASIC PARAMETER CONTROLS
 // =====================================================
 
 void ResonixDrumAudioProcessorEditor::setupParameterControls()
@@ -461,45 +590,15 @@ void ResonixDrumAudioProcessorEditor::setupParameterControls()
             parameterNames[i],
             juce::dontSendNotification);
 
-        parameterLabels[i].setColour(
-            juce::Label::textColourId,
-            juce::Colours::white);
-
-        parameterLabels[i].setFont(12.0f);
-
-        parameterValueLabels[i].setColour(
-            juce::Label::textColourId,
-            juce::Colour(0xffffb45c));
-
-        parameterValueLabels[i].setFont(12.0f);
-        parameterValueLabels[i].setJustificationType(
-            juce::Justification::right);
+        styleResonixLabel(parameterLabels[i]);
+        styleResonixLabel(parameterValueLabels[i], true);
 
         addAndMakeVisible(parameterLabels[i]);
         addAndMakeVisible(parameterValueLabels[i]);
 
         auto& slider = parameterSliders[i];
 
-        slider.setSliderStyle(
-            juce::Slider::LinearHorizontal);
-
-        slider.setTextBoxStyle(
-            juce::Slider::NoTextBox,
-            false,
-            0,
-            0);
-
-        slider.setColour(
-            juce::Slider::trackColourId,
-            juce::Colour(0xffec6426));
-
-        slider.setColour(
-            juce::Slider::thumbColourId,
-            juce::Colours::white);
-
-        slider.setColour(
-            juce::Slider::backgroundColourId,
-            juce::Colour(0xff353b45));
+        styleResonixSlider(slider);
 
         switch (parameterTypes[i])
         {
@@ -562,8 +661,7 @@ void ResonixDrumAudioProcessorEditor::setupParameterControls()
             audioProcessor.setPadParameter(
                 selectedPad,
                 parameterTypes[i],
-                static_cast<float>(
-                    parameterSliders[i].getValue()));
+                static_cast<float>(parameterSliders[i].getValue()));
 
             updateParameterValueLabel(i);
         };
@@ -571,10 +669,6 @@ void ResonixDrumAudioProcessorEditor::setupParameterControls()
         addAndMakeVisible(slider);
     }
 }
-
-// =====================================================
-// UPDATE PARAMETER DISPLAY
-// =====================================================
 
 void ResonixDrumAudioProcessorEditor::updateParameterDisplay()
 {
@@ -592,10 +686,6 @@ void ResonixDrumAudioProcessorEditor::updateParameterDisplay()
         updateParameterValueLabel(i);
     }
 }
-
-// =====================================================
-// PARAMETER VALUE LABELS
-// =====================================================
 
 void ResonixDrumAudioProcessorEditor::updateParameterValueLabel(
     int controlIndex)
@@ -657,6 +747,248 @@ void ResonixDrumAudioProcessorEditor::updateParameterValueLabel(
     }
 
     parameterValueLabels[controlIndex].setText(
+        display,
+        juce::dontSendNotification);
+}
+
+// =====================================================
+// PAD EFFECT CONTROLS
+// =====================================================
+
+void ResonixDrumAudioProcessorEditor::setupPadEffectControls()
+{
+    for (int i = 0; i < NUM_PAD_EFFECT_CONTROLS; ++i)
+    {
+        padEffectLabels[i].setText(
+            padEffectNames[i],
+            juce::dontSendNotification);
+
+        styleResonixLabel(padEffectLabels[i]);
+        styleResonixLabel(padEffectValueLabels[i], true);
+
+        addAndMakeVisible(padEffectLabels[i]);
+        addAndMakeVisible(padEffectValueLabels[i]);
+
+        auto& slider = padEffectSliders[i];
+
+        styleResonixSlider(slider);
+
+        switch (padEffectTypes[i])
+        {
+            case ResonixDrumAudioProcessor::PadEffectParameter::EqLow:
+            case ResonixDrumAudioProcessor::PadEffectParameter::EqMid:
+            case ResonixDrumAudioProcessor::PadEffectParameter::EqHigh:
+                slider.setRange(-18.0, 18.0, 0.1);
+                break;
+
+            case ResonixDrumAudioProcessor::PadEffectParameter::SaturationDrive:
+                slider.setRange(0.0, 24.0, 0.1);
+                break;
+
+            case ResonixDrumAudioProcessor::PadEffectParameter::SaturationTone:
+                slider.setRange(0.0, 1.0, 0.01);
+                break;
+
+            case ResonixDrumAudioProcessor::PadEffectParameter::SaturationMix:
+                slider.setRange(0.0, 1.0, 0.01);
+                break;
+
+            case ResonixDrumAudioProcessor::PadEffectParameter::TransientAttack:
+            case ResonixDrumAudioProcessor::PadEffectParameter::TransientSustain:
+                slider.setRange(-1.0, 1.0, 0.01);
+                break;
+
+            case ResonixDrumAudioProcessor::PadEffectParameter::ReverbSend:
+            case ResonixDrumAudioProcessor::PadEffectParameter::DelaySend:
+                slider.setRange(0.0, 1.0, 0.01);
+                break;
+        }
+
+        slider.onValueChange = [this, i]()
+        {
+            audioProcessor.setPadEffectParameter(
+                selectedPad,
+                padEffectTypes[i],
+                static_cast<float>(padEffectSliders[i].getValue()));
+
+            updatePadEffectValueLabel(i);
+        };
+
+        addAndMakeVisible(slider);
+    }
+}
+
+void ResonixDrumAudioProcessorEditor::updatePadEffectDisplay()
+{
+    for (int i = 0; i < NUM_PAD_EFFECT_CONTROLS; ++i)
+    {
+        const float value =
+            audioProcessor.getPadEffectParameter(
+                selectedPad,
+                padEffectTypes[i]);
+
+        padEffectSliders[i].setValue(
+            value,
+            juce::dontSendNotification);
+
+        updatePadEffectValueLabel(i);
+    }
+}
+
+void ResonixDrumAudioProcessorEditor::updatePadEffectValueLabel(
+    int controlIndex)
+{
+    if (controlIndex < 0 || controlIndex >= NUM_PAD_EFFECT_CONTROLS)
+        return;
+
+    const double value =
+        padEffectSliders[controlIndex].getValue();
+
+    juce::String display;
+
+    switch (padEffectTypes[controlIndex])
+    {
+        case ResonixDrumAudioProcessor::PadEffectParameter::EqLow:
+        case ResonixDrumAudioProcessor::PadEffectParameter::EqMid:
+        case ResonixDrumAudioProcessor::PadEffectParameter::EqHigh:
+            display = juce::String(value, 1) + " dB";
+            break;
+
+        case ResonixDrumAudioProcessor::PadEffectParameter::SaturationDrive:
+            display = juce::String(value, 1) + " dB";
+            break;
+
+        case ResonixDrumAudioProcessor::PadEffectParameter::SaturationTone:
+        case ResonixDrumAudioProcessor::PadEffectParameter::SaturationMix:
+        case ResonixDrumAudioProcessor::PadEffectParameter::ReverbSend:
+        case ResonixDrumAudioProcessor::PadEffectParameter::DelaySend:
+            display = juce::String(value * 100.0, 0) + "%";
+            break;
+
+        case ResonixDrumAudioProcessor::PadEffectParameter::TransientAttack:
+        case ResonixDrumAudioProcessor::PadEffectParameter::TransientSustain:
+            display = juce::String(value, 2);
+            break;
+    }
+
+    padEffectValueLabels[controlIndex].setText(
+        display,
+        juce::dontSendNotification);
+}
+
+// =====================================================
+// GLOBAL EFFECT CONTROLS
+// =====================================================
+
+void ResonixDrumAudioProcessorEditor::setupGlobalEffectControls()
+{
+    for (int i = 0; i < NUM_GLOBAL_EFFECT_CONTROLS; ++i)
+    {
+        globalEffectLabels[i].setText(
+            globalEffectNames[i],
+            juce::dontSendNotification);
+
+        styleResonixLabel(globalEffectLabels[i]);
+        styleResonixLabel(globalEffectValueLabels[i], true);
+
+        addAndMakeVisible(globalEffectLabels[i]);
+        addAndMakeVisible(globalEffectValueLabels[i]);
+
+        auto& slider = globalEffectSliders[i];
+
+        styleResonixSlider(slider);
+
+        switch (globalEffectTypes[i])
+        {
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbRoom:
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbSize:
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDamping:
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbMix:
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayPingPong:
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayMix:
+                slider.setRange(0.0, 1.0, 0.01);
+                break;
+
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDecay:
+                slider.setRange(0.1, 10.0, 0.1);
+                break;
+
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayTime:
+                slider.setRange(1.0, 2000.0, 1.0);
+                break;
+
+            case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayFeedback:
+                slider.setRange(0.0, 0.95, 0.01);
+                break;
+        }
+
+        slider.onValueChange = [this, i]()
+        {
+            audioProcessor.setGlobalEffectParameter(
+                globalEffectTypes[i],
+                static_cast<float>(globalEffectSliders[i].getValue()));
+
+            updateGlobalEffectValueLabel(i);
+        };
+
+        addAndMakeVisible(slider);
+    }
+
+    updateGlobalEffectDisplay();
+}
+
+void ResonixDrumAudioProcessorEditor::updateGlobalEffectDisplay()
+{
+    for (int i = 0; i < NUM_GLOBAL_EFFECT_CONTROLS; ++i)
+    {
+        const float value =
+            audioProcessor.getGlobalEffectParameter(
+                globalEffectTypes[i]);
+
+        globalEffectSliders[i].setValue(
+            value,
+            juce::dontSendNotification);
+
+        updateGlobalEffectValueLabel(i);
+    }
+}
+
+void ResonixDrumAudioProcessorEditor::updateGlobalEffectValueLabel(
+    int controlIndex)
+{
+    if (controlIndex < 0 || controlIndex >= NUM_GLOBAL_EFFECT_CONTROLS)
+        return;
+
+    const double value =
+        globalEffectSliders[controlIndex].getValue();
+
+    juce::String display;
+
+    switch (globalEffectTypes[controlIndex])
+    {
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbRoom:
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbSize:
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDamping:
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbMix:
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayPingPong:
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayMix:
+            display = juce::String(value * 100.0, 0) + "%";
+            break;
+
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDecay:
+            display = juce::String(value, 1) + " s";
+            break;
+
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayTime:
+            display = juce::String(value, 0) + " ms";
+            break;
+
+        case ResonixDrumAudioProcessor::GlobalEffectParameter::DelayFeedback:
+            display = juce::String(value * 100.0, 0) + "%";
+            break;
+    }
+
+    globalEffectValueLabels[controlIndex].setText(
         display,
         juce::dontSendNotification);
 }
