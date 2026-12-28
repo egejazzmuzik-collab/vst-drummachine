@@ -1,46 +1,33 @@
+
 name: Build RESONIX DRUM
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-
-permissions:
-  contents: read
+    branches:
+      - main
 
 jobs:
   build:
-    name: Build on ${{ matrix.os }}
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            artifact: resonix-drum-windows
-          - os: macos-latest
-            artifact: resonix-drum-macos
+        os: [windows-latest, macos-15-intel]
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Check out source
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure project
-        if: runner.os != 'macOS'
-        run: cmake -S . -B build
+      - name: Configure
+        run: |
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
-      - name: Configure macOS universal build
-        if: runner.os == 'macOS'
-        run: cmake -S . -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
 
-      - name: Build Release plugins
-        run: cmake --build build --config Release --parallel 3
-
-      - name: Upload build products
+      - name: Upload plugin
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: RESONIX-DRUM-${{ matrix.os }}
           path: build/RESONIX_DRUM_artefacts/Release/
-          if-no-files-found: error
-          retention-days: 14
