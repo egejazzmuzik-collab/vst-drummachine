@@ -47,6 +47,22 @@ public:
 
     bool loadSample(int pad, const juce::File& file);
     juce::String getSampleName(int pad) const;
+    juce::File getSampleFile(int pad) const;
+
+    // =================================================
+    // PRESET FILES
+    // =================================================
+
+    bool savePresetToFile(const juce::File& file);
+    bool loadPresetFromFile(const juce::File& file);
+
+    // =================================================
+    // SAMPLE BROWSER
+    // =================================================
+
+    bool loadSamplePreview(const juce::File& file);
+    void stopSamplePreview();
+    bool isSamplePreviewPlaying() const;
 
     // =================================================
     // BASIC PAD PARAMETERS
@@ -228,6 +244,19 @@ private:
     std::array<std::atomic<bool>, NUM_PADS> pendingTriggers;
 
     std::array<juce::String, NUM_PADS> sampleNames;
+    std::array<juce::File, NUM_PADS> sampleFiles;
+
+    // =================================================
+    // SAMPLE PREVIEW ENGINE
+    // =================================================
+
+    juce::AudioBuffer<float> previewBuffer;
+
+    double previewSampleRate = 44100.0;
+    double previewPosition = 0.0;
+
+    std::atomic<bool> previewTriggerRequested { false };
+    std::atomic<bool> previewPlaying { false };
 
     // =================================================
     // BASIC PAD SETTINGS
@@ -326,7 +355,6 @@ private:
         float y2 = 0.0f;
     };
 
-    // Three EQ bands, stereo, per pad.
     std::array<
         std::array<std::array<BiquadState, 2>, 3>,
         NUM_PADS
@@ -353,7 +381,6 @@ private:
     // REVERB ENGINE
     // =================================================
 
-    // Four stereo delay lines for the reverb network.
     std::array<std::vector<float>, 4> reverbBuffersLeft;
     std::array<std::vector<float>, 4> reverbBuffersRight;
 
