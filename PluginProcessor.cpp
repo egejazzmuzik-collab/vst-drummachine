@@ -1,7 +1,7 @@
-
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
+#include <limits>
 
 // =====================================================
 // CONSTRUCTOR
@@ -26,6 +26,7 @@ ResonixDrumAudioProcessor::ResonixDrumAudioProcessor()
         voiceActive[index] = false;
         sampleRates[index] = 0.0;
         sampleNames[index] = "No sample";
+        sampleFiles[index] = juce::File();
 
         envelopeLevels[index] = 0.0f;
         envelopeStages[index] = 0;
@@ -70,7 +71,6 @@ void ResonixDrumAudioProcessor::prepareToPlay(
 
     const double rate = outputSampleRate;
 
-    // Reverb comb delay lines.
     const double combTimes[4] =
     {
         0.0297,
@@ -96,7 +96,6 @@ void ResonixDrumAudioProcessor::prepareToPlay(
         reverbDampingRight[static_cast<size_t>(i)] = 0.0f;
     }
 
-    // Maximum delay time: 2 seconds.
     const int delayLength = juce::jmax(
         2,
         static_cast<int>(rate * 2.0) + 1);
@@ -139,6 +138,10 @@ void ResonixDrumAudioProcessor::prepareToPlay(
                 channel = {};
         }
     }
+
+    previewPosition = 0.0;
+    previewPlaying.store(false);
+    previewTriggerRequested.store(false);
 }
 
 void ResonixDrumAudioProcessor::releaseResources()
@@ -156,6 +159,8 @@ void ResonixDrumAudioProcessor::releaseResources()
     std::fill(delayBufferRight.begin(), delayBufferRight.end(), 0.0f);
 
     delayWritePosition = 0;
+
+    stopSamplePreview();
 }
 
 // =====================================================
@@ -182,7 +187,9 @@ void ResonixDrumAudioProcessor::triggerPad(int pad)
 
     pendingTriggers[static_cast<size_t>(pad)].store(
         true, std::memory_order_release);
-}
+}// =====================================================
+// SAMPLE LOADING
+// =====================================================
 
 bool ResonixDrumAudioProcessor::loadSample(
     int pad,
@@ -229,6 +236,7 @@ bool ResonixDrumAudioProcessor::loadSample(
         samples[index] = std::move(newSample);
         sampleRates[index] = reader->sampleRate;
         sampleNames[index] = file.getFileName();
+        sampleFiles[index] = file;
 
         voicePositions[index] = 0.0;
         voiceActive[index] = false;
@@ -248,6 +256,81 @@ juce::String ResonixDrumAudioProcessor::getSampleName(int pad) const
 
     const juce::ScopedLock lock(sampleLock);
     return sampleNames[static_cast<size_t>(pad)];
+}
+
+juce::File ResonixDrumAudioProcessor::getSampleFile(int pad) const
+{
+    if (pad < 0 || pad >= NUM_PADS)
+        return {};
+
+    const juce::ScopedLock lock(sampleLock);
+    return sampleFiles[static_cast<size_t>(pad)];
+}
+
+// =====================================================
+// SAMPLE PREVIEW
+// =====================================================
+
+bool ResonixDrumAudioProcessor::loadSamplePreview(
+    const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+
+    std::unique_ptr<juce::AudioFormatReader> reader(
+        formatManager.createReaderFor(file));
+
+    if (reader == nullptr)
+        return false;
+
+    if (reader->lengthInSamples <= 0
+        || reader->lengthInSamples > 100000000
+        || reader->numChannels == 0)
+        return false;
+
+    const int channelCount = static_cast<int>(
+        juce::jmin(reader->numChannels, 2u));
+
+    const int sampleCount = static_cast<int>(
+        reader->lengthInSamples);
+
+    juce::AudioBuffer<float> newPreview(channelCount, sampleCount);
+
+    if (!reader->read(
+            &newPreview,
+            0,
+            sampleCount,
+            0,
+            true,
+            channelCount > 1))
+    {
+        return false;
+    }
+
+    {
+        const juce::ScopedLock lock(sampleLock);
+
+        previewBuffer = std::move(newPreview);
+        previewSampleRate = reader->sampleRate;
+        previewPosition = 0.0;
+
+        previewPlaying.store(false, std::memory_order_release);
+        previewTriggerRequested.store(true, std::memory_order_release);
+    }
+
+    return true;
+}
+
+void ResonixDrumAudioProcessor::stopSamplePreview()
+{
+    previewTriggerRequested.store(false, std::memory_order_release);
+    previewPlaying.store(false, std::memory_order_release);
+}
+
+bool ResonixDrumAudioProcessor::isSamplePreviewPlaying() const
+{
+    return previewPlaying.load(std::memory_order_acquire)
+        || previewTriggerRequested.load(std::memory_order_acquire);
 }
 
 // =====================================================
@@ -515,9 +598,7 @@ ResonixDrumAudioProcessor::getPadEffectSettings(int pad) const
         pad, PadEffectParameter::DelaySend);
 
     return result;
-}
-
-// =====================================================
+}// =====================================================
 // GLOBAL EFFECT PARAMETERS
 // =====================================================
 
@@ -1274,9 +1355,7 @@ void ResonixDrumAudioProcessor::processBlock(
                 outputRight = processEQ(
                     outputRight,
                     eqStates[index][static_cast<size_t>(band)][1]);
-            }
-
-            // -----------------------------------------
+            }            // -----------------------------------------
             // SATURATION
             // -----------------------------------------
 
@@ -1309,16 +1388,12 @@ void ResonixDrumAudioProcessor::processBlock(
                 saturationToneRight[index] += toneCoefficient
                     * (drivenRight - saturationToneRight[index]);
 
-                const float saturatedLeft =
-                    saturationToneLeft[index];
-
-                const float saturatedRight =
-                    saturationToneRight[index];
-
-                outputLeft += (saturatedLeft - outputLeft)
+                outputLeft +=
+                    (saturationToneLeft[index] - outputLeft)
                     * saturationMix;
 
-                outputRight += (saturatedRight - outputRight)
+                outputRight +=
+                    (saturationToneRight[index] - outputRight)
                     * saturationMix;
             }
 
@@ -1368,20 +1443,17 @@ void ResonixDrumAudioProcessor::processBlock(
                 const float sustainGain = 1.0f
                     + transientSustain * 2.0f;
 
-                const float shapedLeft =
+                outputLeft = (
                     outputLeft
                     + std::copysign(
                         transientLeft * (attackGain - 1.0f),
-                        outputLeft);
+                        outputLeft)) * sustainGain;
 
-                const float shapedRight =
+                outputRight = (
                     outputRight
                     + std::copysign(
                         transientRight * (attackGain - 1.0f),
-                        outputRight);
-
-                outputLeft = shapedLeft * sustainGain;
-                outputRight = shapedRight * sustainGain;
+                        outputRight)) * sustainGain;
 
                 transientPreviousLeft[index] = outputLeft;
                 transientPreviousRight[index] = outputRight;
@@ -1420,7 +1492,6 @@ void ResonixDrumAudioProcessor::processBlock(
             delayInputLeft += outputLeft * delaySend;
             delayInputRight += outputRight * delaySend;
 
-            // Main dry mix.
             mixLeft += outputLeft;
             mixRight += outputRight;
         }
@@ -1449,7 +1520,6 @@ void ResonixDrumAudioProcessor::processBlock(
                 const int length = static_cast<int>(leftBuffer.size());
 
                 int position = reverbPositions[static_cast<size_t>(line)];
-
                 position %= length;
 
                 const float delayedLeft =
@@ -1470,19 +1540,14 @@ void ResonixDrumAudioProcessor::processBlock(
                 dampingRight += dampingCoefficient
                     * (delayedRight - dampingRight);
 
-                const float lineInputLeft =
-                    reverbInputLeft * 0.25f;
-
-                const float lineInputRight =
-                    reverbInputRight * 0.25f;
+                const float lineInputLeft = reverbInputLeft * 0.25f;
+                const float lineInputRight = reverbInputRight * 0.25f;
 
                 leftBuffer[static_cast<size_t>(position)] =
-                    lineInputLeft
-                    + dampingRight * reverbFeedback;
+                    lineInputLeft + dampingRight * reverbFeedback;
 
                 rightBuffer[static_cast<size_t>(position)] =
-                    lineInputRight
-                    + dampingLeft * reverbFeedback;
+                    lineInputRight + dampingLeft * reverbFeedback;
 
                 reverbOutputLeft += dampingLeft * 0.25f;
                 reverbOutputRight += dampingRight * 0.25f;
@@ -1533,6 +1598,61 @@ void ResonixDrumAudioProcessor::processBlock(
 
             mixLeft += delayedLeft * delayMix;
             mixRight += delayedRight * delayMix;
+        }
+
+        // ---------------------------------------------
+        // SAMPLE PREVIEW
+        // ---------------------------------------------
+
+        if (previewTriggerRequested.exchange(
+                false, std::memory_order_acq_rel))
+        {
+            previewPosition = 0.0;
+            previewPlaying.store(
+                previewBuffer.getNumSamples() > 1,
+                std::memory_order_release);
+        }
+
+        if (previewPlaying.load(std::memory_order_acquire))
+        {
+            const int previewLength = previewBuffer.getNumSamples();
+
+            if (previewLength > 1
+                && previewSampleRate > 0.0
+                && previewPosition < previewLength - 1)
+            {
+                const int position = static_cast<int>(previewPosition);
+
+                const float fraction = static_cast<float>(
+                    previewPosition - position);
+
+                const int rightChannel =
+                    previewBuffer.getNumChannels() > 1 ? 1 : 0;
+
+                const float left0 = previewBuffer.getSample(0, position);
+                const float left1 = previewBuffer.getSample(0, position + 1);
+
+                const float right0 =
+                    previewBuffer.getSample(rightChannel, position);
+
+                const float right1 =
+                    previewBuffer.getSample(rightChannel, position + 1);
+
+                const float previewLeft =
+                    left0 + fraction * (left1 - left0);
+
+                const float previewRight =
+                    right0 + fraction * (right1 - right0);
+
+                mixLeft += previewLeft * 0.7f;
+                mixRight += previewRight * 0.7f;
+
+                previewPosition += previewSampleRate / rate;
+            }
+            else
+            {
+                previewPlaying.store(false, std::memory_order_release);
+            }
         }
 
         // ---------------------------------------------
@@ -1620,20 +1740,210 @@ void ResonixDrumAudioProcessor::changeProgramName(
 }
 
 // =====================================================
-// STATE
+// STATE SAVE / LOAD
 // =====================================================
 
 void ResonixDrumAudioProcessor::getStateInformation(
     juce::MemoryBlock& destData)
 {
-    juce::ignoreUnused(destData);
+    destData.reset();
+
+    juce::MemoryOutputStream stream(destData, false);
+
+    stream.writeInt(1);
+    stream.writeDouble(getBpm());
+    stream.writeBool(isSequencerPlaying());
+
+    for (int pad = 0; pad < NUM_PADS; ++pad)
+    {
+        for (int parameter = 0; parameter < 13; ++parameter)
+        {
+            stream.writeFloat(getPadParameter(
+                pad,
+                static_cast<PadParameter>(parameter)));
+        }
+
+        for (int parameter = 0; parameter < 10; ++parameter)
+        {
+            stream.writeFloat(getPadEffectParameter(
+                pad,
+                static_cast<PadEffectParameter>(parameter)));
+        }
+
+        stream.writeString(getSampleFile(pad).getFullPathName());
+
+        for (int step = 0; step < NUM_STEPS; ++step)
+            stream.writeBool(getStep(pad, step));
+    }
+
+    for (int parameter = 0; parameter < 9; ++parameter)
+    {
+        stream.writeFloat(getGlobalEffectParameter(
+            static_cast<GlobalEffectParameter>(parameter)));
+    }
 }
 
 void ResonixDrumAudioProcessor::setStateInformation(
     const void* data,
     int sizeInBytes)
 {
-    juce::ignoreUnused(data, sizeInBytes);
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
+    juce::MemoryInputStream stream(data, static_cast<size_t>(sizeInBytes), false);
+
+    const int version = stream.readInt();
+
+    if (version != 1)
+        return;
+
+    const double savedBpm = stream.readDouble();
+    const bool savedSequencerPlaying = stream.readBool();
+
+    if (!std::isfinite(savedBpm)
+        || savedBpm < 60.0
+        || savedBpm > 240.0)
+        return;
+
+    std::array<std::array<float, 13>, NUM_PADS> padValues {};
+    std::array<std::array<float, 10>, NUM_PADS> effectValues {};
+    std::array<juce::String, NUM_PADS> samplePaths {};
+    std::array<std::array<bool, NUM_STEPS>, NUM_PADS> savedPattern {};
+
+    std::array<float, 9> globalValues {};
+
+    for (int pad = 0; pad < NUM_PADS; ++pad)
+    {
+        for (int parameter = 0; parameter < 13; ++parameter)
+        {
+            padValues[static_cast<size_t>(pad)]
+                     [static_cast<size_t>(parameter)] = stream.readFloat();
+        }
+
+        for (int parameter = 0; parameter < 10; ++parameter)
+        {
+            effectValues[static_cast<size_t>(pad)]
+                        [static_cast<size_t>(parameter)] = stream.readFloat();
+        }
+
+        samplePaths[static_cast<size_t>(pad)] = stream.readString();
+
+        for (int step = 0; step < NUM_STEPS; ++step)
+        {
+            savedPattern[static_cast<size_t>(pad)]
+                        [static_cast<size_t>(step)] = stream.readBool();
+        }
+    }
+
+    for (int parameter = 0; parameter < 9; ++parameter)
+        globalValues[static_cast<size_t>(parameter)] = stream.readFloat();
+
+    if (stream.getPosition() > static_cast<size_t>(sizeInBytes))
+        return;
+
+    for (const auto& pad : padValues)
+        for (const float value : pad)
+            if (!std::isfinite(value))
+                return;
+
+    for (const auto& pad : effectValues)
+        for (const float value : pad)
+            if (!std::isfinite(value))
+                return;
+
+    for (const float value : globalValues)
+        if (!std::isfinite(value))
+            return;
+
+    setBpm(savedBpm);
+
+    for (int pad = 0; pad < NUM_PADS; ++pad)
+    {
+        for (int parameter = 0; parameter < 13; ++parameter)
+        {
+            setPadParameter(
+                pad,
+                static_cast<PadParameter>(parameter),
+                padValues[static_cast<size_t>(pad)]
+                         [static_cast<size_t>(parameter)]);
+        }
+
+        for (int parameter = 0; parameter < 10; ++parameter)
+        {
+            setPadEffectParameter(
+                pad,
+                static_cast<PadEffectParameter>(parameter),
+                effectValues[static_cast<size_t>(pad)]
+                            [static_cast<size_t>(parameter)]);
+        }
+
+        for (int step = 0; step < NUM_STEPS; ++step)
+        {
+            setStep(
+                pad,
+                step,
+                savedPattern[static_cast<size_t>(pad)]
+                            [static_cast<size_t>(step)]);
+        }
+
+        const juce::File sampleFile(
+            samplePaths[static_cast<size_t>(pad)]);
+
+        if (sampleFile.existsAsFile())
+            loadSample(pad, sampleFile);
+    }
+
+    for (int parameter = 0; parameter < 9; ++parameter)
+    {
+        setGlobalEffectParameter(
+            static_cast<GlobalEffectParameter>(parameter),
+            globalValues[static_cast<size_t>(parameter)]);
+    }
+
+    setSequencerPlaying(savedSequencerPlaying);
+}
+
+// =====================================================
+// PRESET FILES
+// =====================================================
+
+bool ResonixDrumAudioProcessor::savePresetToFile(
+    const juce::File& file)
+{
+    if (file == juce::File())
+        return false;
+
+    juce::MemoryBlock state;
+    getStateInformation(state);
+
+    if (state.getSize() == 0)
+        return false;
+
+    return file.replaceWithData(
+        state.getData(),
+        state.getSize());
+}
+
+bool ResonixDrumAudioProcessor::loadPresetFromFile(
+    const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+
+    if (file.getSize() <= 0
+        || file.getSize() > 50 * 1024 * 1024)
+        return false;
+
+    juce::MemoryBlock state;
+
+    if (!file.loadFileAsData(state))
+        return false;
+
+    setStateInformation(
+        state.getData(),
+        static_cast<int>(state.getSize()));
+
+    return true;
 }
 
 // =====================================================
