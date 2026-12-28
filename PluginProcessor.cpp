@@ -34,6 +34,14 @@ ResonixDrumAudioProcessor::ResonixDrumAudioProcessor()
         filterLeft[index] = 0.0f;
         filterRight[index] = 0.0f;
 
+        saturationToneLeft[index] = 0.0f;
+        saturationToneRight[index] = 0.0f;
+
+        transientEnvelopeLeft[index] = 0.0f;
+        transientEnvelopeRight[index] = 0.0f;
+        transientPreviousLeft[index] = 0.0f;
+        transientPreviousRight[index] = 0.0f;
+
         for (int step = 0; step < NUM_STEPS; ++step)
             sequencerPattern[index][static_cast<size_t>(step)].store(false);
     }
@@ -60,6 +68,47 @@ void ResonixDrumAudioProcessor::prepareToPlay(
     currentSequencerStep.store(-1);
     sequencerResetRequested.store(true);
 
+    const double rate = outputSampleRate;
+
+    // Reverb comb delay lines.
+    const double combTimes[4] =
+    {
+        0.0297,
+        0.0371,
+        0.0411,
+        0.0437
+    };
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const int length = juce::jmax(
+            2,
+            static_cast<int>(rate * combTimes[i]));
+
+        reverbBuffersLeft[static_cast<size_t>(i)].assign(
+            static_cast<size_t>(length), 0.0f);
+
+        reverbBuffersRight[static_cast<size_t>(i)].assign(
+            static_cast<size_t>(length), 0.0f);
+
+        reverbPositions[static_cast<size_t>(i)] = 0;
+        reverbDampingLeft[static_cast<size_t>(i)] = 0.0f;
+        reverbDampingRight[static_cast<size_t>(i)] = 0.0f;
+    }
+
+    // Maximum delay time: 2 seconds.
+    const int delayLength = juce::jmax(
+        2,
+        static_cast<int>(rate * 2.0) + 1);
+
+    delayBufferLeft.assign(
+        static_cast<size_t>(delayLength), 0.0f);
+
+    delayBufferRight.assign(
+        static_cast<size_t>(delayLength), 0.0f);
+
+    delayWritePosition = 0;
+
     for (int i = 0; i < NUM_PADS; ++i)
     {
         const auto index = static_cast<size_t>(i);
@@ -74,6 +123,21 @@ void ResonixDrumAudioProcessor::prepareToPlay(
 
         filterLeft[index] = 0.0f;
         filterRight[index] = 0.0f;
+
+        saturationToneLeft[index] = 0.0f;
+        saturationToneRight[index] = 0.0f;
+
+        transientEnvelopeLeft[index] = 0.0f;
+        transientEnvelopeRight[index] = 0.0f;
+
+        transientPreviousLeft[index] = 0.0f;
+        transientPreviousRight[index] = 0.0f;
+
+        for (auto& band : eqStates[index])
+        {
+            for (auto& channel : band)
+                channel = {};
+        }
     }
 }
 
@@ -81,6 +145,17 @@ void ResonixDrumAudioProcessor::releaseResources()
 {
     for (int i = 0; i < NUM_PADS; ++i)
         voiceActive[static_cast<size_t>(i)] = false;
+
+    for (auto& buffer : reverbBuffersLeft)
+        std::fill(buffer.begin(), buffer.end(), 0.0f);
+
+    for (auto& buffer : reverbBuffersRight)
+        std::fill(buffer.begin(), buffer.end(), 0.0f);
+
+    std::fill(delayBufferLeft.begin(), delayBufferLeft.end(), 0.0f);
+    std::fill(delayBufferRight.begin(), delayBufferRight.end(), 0.0f);
+
+    delayWritePosition = 0;
 }
 
 // =====================================================
@@ -176,7 +251,7 @@ juce::String ResonixDrumAudioProcessor::getSampleName(int pad) const
 }
 
 // =====================================================
-// PAD PARAMETER SETTERS / GETTERS
+// BASIC PAD PARAMETER SETTERS / GETTERS
 // =====================================================
 
 void ResonixDrumAudioProcessor::setPadParameter(
@@ -302,6 +377,278 @@ ResonixDrumAudioProcessor::getPadSettings(int pad) const
 }
 
 // =====================================================
+// PAD EFFECT PARAMETERS
+// =====================================================
+
+void ResonixDrumAudioProcessor::setPadEffectParameter(
+    int pad,
+    PadEffectParameter parameter,
+    float value)
+{
+    if (pad < 0 || pad >= NUM_PADS || !std::isfinite(value))
+        return;
+
+    auto& settings = padEffectSettings[static_cast<size_t>(pad)];
+
+    switch (parameter)
+    {
+        case PadEffectParameter::EqLow:
+            settings.eqLow.store(juce::jlimit(-18.0f, 18.0f, value));
+            break;
+
+        case PadEffectParameter::EqMid:
+            settings.eqMid.store(juce::jlimit(-18.0f, 18.0f, value));
+            break;
+
+        case PadEffectParameter::EqHigh:
+            settings.eqHigh.store(juce::jlimit(-18.0f, 18.0f, value));
+            break;
+
+        case PadEffectParameter::SaturationDrive:
+            settings.saturationDrive.store(
+                juce::jlimit(0.0f, 24.0f, value));
+            break;
+
+        case PadEffectParameter::SaturationTone:
+            settings.saturationTone.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case PadEffectParameter::SaturationMix:
+            settings.saturationMix.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case PadEffectParameter::TransientAttack:
+            settings.transientAttack.store(
+                juce::jlimit(-1.0f, 1.0f, value));
+            break;
+
+        case PadEffectParameter::TransientSustain:
+            settings.transientSustain.store(
+                juce::jlimit(-1.0f, 1.0f, value));
+            break;
+
+        case PadEffectParameter::ReverbSend:
+            settings.reverbSend.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case PadEffectParameter::DelaySend:
+            settings.delaySend.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+    }
+}
+
+float ResonixDrumAudioProcessor::getPadEffectParameter(
+    int pad,
+    PadEffectParameter parameter) const
+{
+    if (pad < 0 || pad >= NUM_PADS)
+        return 0.0f;
+
+    const auto& settings = padEffectSettings[static_cast<size_t>(pad)];
+
+    switch (parameter)
+    {
+        case PadEffectParameter::EqLow: return settings.eqLow.load();
+        case PadEffectParameter::EqMid: return settings.eqMid.load();
+        case PadEffectParameter::EqHigh: return settings.eqHigh.load();
+
+        case PadEffectParameter::SaturationDrive:
+            return settings.saturationDrive.load();
+
+        case PadEffectParameter::SaturationTone:
+            return settings.saturationTone.load();
+
+        case PadEffectParameter::SaturationMix:
+            return settings.saturationMix.load();
+
+        case PadEffectParameter::TransientAttack:
+            return settings.transientAttack.load();
+
+        case PadEffectParameter::TransientSustain:
+            return settings.transientSustain.load();
+
+        case PadEffectParameter::ReverbSend:
+            return settings.reverbSend.load();
+
+        case PadEffectParameter::DelaySend:
+            return settings.delaySend.load();
+    }
+
+    return 0.0f;
+}
+
+ResonixDrumAudioProcessor::PadEffectSettings
+ResonixDrumAudioProcessor::getPadEffectSettings(int pad) const
+{
+    PadEffectSettings result;
+
+    if (pad < 0 || pad >= NUM_PADS)
+        return result;
+
+    result.eqLow = getPadEffectParameter(pad, PadEffectParameter::EqLow);
+    result.eqMid = getPadEffectParameter(pad, PadEffectParameter::EqMid);
+    result.eqHigh = getPadEffectParameter(pad, PadEffectParameter::EqHigh);
+
+    result.saturationDrive = getPadEffectParameter(
+        pad, PadEffectParameter::SaturationDrive);
+
+    result.saturationTone = getPadEffectParameter(
+        pad, PadEffectParameter::SaturationTone);
+
+    result.saturationMix = getPadEffectParameter(
+        pad, PadEffectParameter::SaturationMix);
+
+    result.transientAttack = getPadEffectParameter(
+        pad, PadEffectParameter::TransientAttack);
+
+    result.transientSustain = getPadEffectParameter(
+        pad, PadEffectParameter::TransientSustain);
+
+    result.reverbSend = getPadEffectParameter(
+        pad, PadEffectParameter::ReverbSend);
+
+    result.delaySend = getPadEffectParameter(
+        pad, PadEffectParameter::DelaySend);
+
+    return result;
+}
+
+// =====================================================
+// GLOBAL EFFECT PARAMETERS
+// =====================================================
+
+void ResonixDrumAudioProcessor::setGlobalEffectParameter(
+    GlobalEffectParameter parameter,
+    float value)
+{
+    if (!std::isfinite(value))
+        return;
+
+    switch (parameter)
+    {
+        case GlobalEffectParameter::ReverbRoom:
+            globalEffectSettings.reverbRoom.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case GlobalEffectParameter::ReverbDecay:
+            globalEffectSettings.reverbDecay.store(
+                juce::jlimit(0.1f, 10.0f, value));
+            break;
+
+        case GlobalEffectParameter::ReverbSize:
+            globalEffectSettings.reverbSize.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case GlobalEffectParameter::ReverbDamping:
+            globalEffectSettings.reverbDamping.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case GlobalEffectParameter::ReverbMix:
+            globalEffectSettings.reverbMix.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case GlobalEffectParameter::DelayTime:
+            globalEffectSettings.delayTime.store(
+                juce::jlimit(1.0f, 2000.0f, value));
+            break;
+
+        case GlobalEffectParameter::DelayFeedback:
+            globalEffectSettings.delayFeedback.store(
+                juce::jlimit(0.0f, 0.95f, value));
+            break;
+
+        case GlobalEffectParameter::DelayPingPong:
+            globalEffectSettings.delayPingPong.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+
+        case GlobalEffectParameter::DelayMix:
+            globalEffectSettings.delayMix.store(
+                juce::jlimit(0.0f, 1.0f, value));
+            break;
+    }
+}
+
+float ResonixDrumAudioProcessor::getGlobalEffectParameter(
+    GlobalEffectParameter parameter) const
+{
+    switch (parameter)
+    {
+        case GlobalEffectParameter::ReverbRoom:
+            return globalEffectSettings.reverbRoom.load();
+
+        case GlobalEffectParameter::ReverbDecay:
+            return globalEffectSettings.reverbDecay.load();
+
+        case GlobalEffectParameter::ReverbSize:
+            return globalEffectSettings.reverbSize.load();
+
+        case GlobalEffectParameter::ReverbDamping:
+            return globalEffectSettings.reverbDamping.load();
+
+        case GlobalEffectParameter::ReverbMix:
+            return globalEffectSettings.reverbMix.load();
+
+        case GlobalEffectParameter::DelayTime:
+            return globalEffectSettings.delayTime.load();
+
+        case GlobalEffectParameter::DelayFeedback:
+            return globalEffectSettings.delayFeedback.load();
+
+        case GlobalEffectParameter::DelayPingPong:
+            return globalEffectSettings.delayPingPong.load();
+
+        case GlobalEffectParameter::DelayMix:
+            return globalEffectSettings.delayMix.load();
+    }
+
+    return 0.0f;
+}
+
+ResonixDrumAudioProcessor::GlobalEffectSettings
+ResonixDrumAudioProcessor::getGlobalEffectSettings() const
+{
+    GlobalEffectSettings result;
+
+    result.reverbRoom = getGlobalEffectParameter(
+        GlobalEffectParameter::ReverbRoom);
+
+    result.reverbDecay = getGlobalEffectParameter(
+        GlobalEffectParameter::ReverbDecay);
+
+    result.reverbSize = getGlobalEffectParameter(
+        GlobalEffectParameter::ReverbSize);
+
+    result.reverbDamping = getGlobalEffectParameter(
+        GlobalEffectParameter::ReverbDamping);
+
+    result.reverbMix = getGlobalEffectParameter(
+        GlobalEffectParameter::ReverbMix);
+
+    result.delayTime = getGlobalEffectParameter(
+        GlobalEffectParameter::DelayTime);
+
+    result.delayFeedback = getGlobalEffectParameter(
+        GlobalEffectParameter::DelayFeedback);
+
+    result.delayPingPong = getGlobalEffectParameter(
+        GlobalEffectParameter::DelayPingPong);
+
+    result.delayMix = getGlobalEffectParameter(
+        GlobalEffectParameter::DelayMix);
+
+    return result;
+}
+
+// =====================================================
 // SEQUENCER CONTROLS
 // =====================================================
 
@@ -412,6 +759,38 @@ void ResonixDrumAudioProcessor::processBlock(
 
     const double deltaTime = 1.0 / rate;
 
+    const float reverbMix = globalEffectSettings.reverbMix.load();
+    const float reverbDecay = globalEffectSettings.reverbDecay.load();
+    const float reverbRoom = globalEffectSettings.reverbRoom.load();
+    const float reverbSize = globalEffectSettings.reverbSize.load();
+    const float reverbDamping = globalEffectSettings.reverbDamping.load();
+
+    const float delayMix = globalEffectSettings.delayMix.load();
+    const float delayFeedback = globalEffectSettings.delayFeedback.load();
+    const float delayTime = globalEffectSettings.delayTime.load();
+    const float delayPingPong = globalEffectSettings.delayPingPong.load();
+
+    const int delayLength = static_cast<int>(delayBufferLeft.size());
+
+    const int delaySamples = juce::jlimit(
+        1,
+        juce::jmax(1, delayLength - 1),
+        static_cast<int>(rate * delayTime / 1000.0));
+
+    const float reverbFeedback = juce::jlimit(
+        0.0f,
+        0.92f,
+        0.35f + reverbDecay * 0.055f + reverbRoom * 0.08f);
+
+    const float dampingCoefficient = 0.02f
+        + reverbDamping * 0.85f;
+
+    const float transientAttackCoefficient = std::exp(
+        -1.0f / static_cast<float>(rate * 0.005));
+
+    const float transientReleaseCoefficient = std::exp(
+        -1.0f / static_cast<float>(rate * 0.080));
+
     for (int sampleIndex = 0; sampleIndex < numSamples; ++sampleIndex)
     {
         // ---------------------------------------------
@@ -491,11 +870,21 @@ void ResonixDrumAudioProcessor::processBlock(
         }
 
         // ---------------------------------------------
-        // SAMPLE PLAYBACK AND MIXING
+        // MIX AND EFFECT SEND ACCUMULATORS
         // ---------------------------------------------
 
         float mixLeft = 0.0f;
         float mixRight = 0.0f;
+
+        float reverbInputLeft = 0.0f;
+        float reverbInputRight = 0.0f;
+
+        float delayInputLeft = 0.0f;
+        float delayInputRight = 0.0f;
+
+        // ---------------------------------------------
+        // PAD PLAYBACK
+        // ---------------------------------------------
 
         for (int pad = 0; pad < NUM_PADS; ++pad)
         {
@@ -598,7 +987,6 @@ void ResonixDrumAudioProcessor::processBlock(
 
                 phases[index] += deltaTime;
 
-                // GATE: maximum playback time in milliseconds.
                 if (gate > 0.0f
                     && phases[index] * 1000.0 >= gate
                     && envelopeStages[index] != 5)
@@ -788,11 +1176,8 @@ void ResonixDrumAudioProcessor::processBlock(
                 continue;
 
             // -----------------------------------------
-            // FILTER
+            // BASIC LOW-PASS FILTER
             // -----------------------------------------
-
-            // One-pole low-pass filter.
-            // Resonance adjusts the filter response.
 
             const float adjustedCutoff = juce::jlimit(
                 20.0f,
@@ -815,6 +1200,194 @@ void ResonixDrumAudioProcessor::processBlock(
             float outputRight = filterRight[index];
 
             // -----------------------------------------
+            // THREE-BAND EQ
+            // -----------------------------------------
+
+            const float eqGains[3] =
+            {
+                padEffectSettings[index].eqLow.load(),
+                padEffectSettings[index].eqMid.load(),
+                padEffectSettings[index].eqHigh.load()
+            };
+
+            const float eqFrequencies[3] =
+            {
+                120.0f,
+                1000.0f,
+                8000.0f
+            };
+
+            const float eqQ[3] =
+            {
+                0.707f,
+                1.0f,
+                0.707f
+            };
+
+            for (int band = 0; band < 3; ++band)
+            {
+                const float db = eqGains[band];
+
+                if (std::abs(db) < 0.001f)
+                    continue;
+
+                const float A = std::pow(10.0f, db / 40.0f);
+
+                const float omega =
+                    juce::MathConstants<float>::twoPi
+                    * eqFrequencies[band]
+                    / static_cast<float>(rate);
+
+                const float alpha =
+                    std::sin(omega) / (2.0f * eqQ[band]);
+
+                const float cosOmega = std::cos(omega);
+
+                const float a0 = 1.0f + alpha / A;
+                const float b0 = (1.0f + alpha * A) / a0;
+                const float b1 = (-2.0f * cosOmega) / a0;
+                const float b2 = (1.0f - alpha * A) / a0;
+                const float a1 = (-2.0f * cosOmega) / a0;
+                const float a2 = (1.0f - alpha / A) / a0;
+
+                auto processEQ = [&](float input, BiquadState& state)
+                {
+                    const float output =
+                        b0 * input
+                        + b1 * state.x1
+                        + b2 * state.x2
+                        - a1 * state.y1
+                        - a2 * state.y2;
+
+                    state.x2 = state.x1;
+                    state.x1 = input;
+                    state.y2 = state.y1;
+                    state.y1 = output;
+
+                    return output;
+                };
+
+                outputLeft = processEQ(
+                    outputLeft,
+                    eqStates[index][static_cast<size_t>(band)][0]);
+
+                outputRight = processEQ(
+                    outputRight,
+                    eqStates[index][static_cast<size_t>(band)][1]);
+            }
+
+            // -----------------------------------------
+            // SATURATION
+            // -----------------------------------------
+
+            const float drive = padEffectSettings[index]
+                .saturationDrive.load();
+
+            const float tone = padEffectSettings[index]
+                .saturationTone.load();
+
+            const float saturationMix = padEffectSettings[index]
+                .saturationMix.load();
+
+            if (drive > 0.001f && saturationMix > 0.001f)
+            {
+                const float driveGain = std::pow(
+                    10.0f, drive / 20.0f);
+
+                const float toneCoefficient = 0.01f
+                    + tone * 0.49f;
+
+                const float drivenLeft = std::tanh(
+                    outputLeft * driveGain);
+
+                const float drivenRight = std::tanh(
+                    outputRight * driveGain);
+
+                saturationToneLeft[index] += toneCoefficient
+                    * (drivenLeft - saturationToneLeft[index]);
+
+                saturationToneRight[index] += toneCoefficient
+                    * (drivenRight - saturationToneRight[index]);
+
+                const float saturatedLeft =
+                    saturationToneLeft[index];
+
+                const float saturatedRight =
+                    saturationToneRight[index];
+
+                outputLeft += (saturatedLeft - outputLeft)
+                    * saturationMix;
+
+                outputRight += (saturatedRight - outputRight)
+                    * saturationMix;
+            }
+
+            // -----------------------------------------
+            // TRANSIENT SHAPER
+            // -----------------------------------------
+
+            const float transientAttack = padEffectSettings[index]
+                .transientAttack.load();
+
+            const float transientSustain = padEffectSettings[index]
+                .transientSustain.load();
+
+            if (std::abs(transientAttack) > 0.001f
+                || std::abs(transientSustain) > 0.001f)
+            {
+                const float absoluteLeft = std::abs(outputLeft);
+                const float absoluteRight = std::abs(outputRight);
+
+                const float coefficientLeft =
+                    absoluteLeft > transientEnvelopeLeft[index]
+                    ? transientAttackCoefficient
+                    : transientReleaseCoefficient;
+
+                const float coefficientRight =
+                    absoluteRight > transientEnvelopeRight[index]
+                    ? transientAttackCoefficient
+                    : transientReleaseCoefficient;
+
+                transientEnvelopeLeft[index] =
+                    coefficientLeft * transientEnvelopeLeft[index]
+                    + (1.0f - coefficientLeft) * absoluteLeft;
+
+                transientEnvelopeRight[index] =
+                    coefficientRight * transientEnvelopeRight[index]
+                    + (1.0f - coefficientRight) * absoluteRight;
+
+                const float transientLeft = absoluteLeft
+                    - transientEnvelopeLeft[index];
+
+                const float transientRight = absoluteRight
+                    - transientEnvelopeRight[index];
+
+                const float attackGain = 1.0f
+                    + transientAttack * 2.0f;
+
+                const float sustainGain = 1.0f
+                    + transientSustain * 2.0f;
+
+                const float shapedLeft =
+                    outputLeft
+                    + std::copysign(
+                        transientLeft * (attackGain - 1.0f),
+                        outputLeft);
+
+                const float shapedRight =
+                    outputRight
+                    + std::copysign(
+                        transientRight * (attackGain - 1.0f),
+                        outputRight);
+
+                outputLeft = shapedLeft * sustainGain;
+                outputRight = shapedRight * sustainGain;
+
+                transientPreviousLeft[index] = outputLeft;
+                transientPreviousRight[index] = outputRight;
+            }
+
+            // -----------------------------------------
             // GAIN AND PAN
             // -----------------------------------------
 
@@ -828,9 +1401,143 @@ void ResonixDrumAudioProcessor::processBlock(
 
             const float finalGain = gain * envelope;
 
-            mixLeft += outputLeft * finalGain * leftPan;
-            mixRight += outputRight * finalGain * rightPan;
+            outputLeft *= finalGain * leftPan;
+            outputRight *= finalGain * rightPan;
+
+            // -----------------------------------------
+            // PER-PAD EFFECT SENDS
+            // -----------------------------------------
+
+            const float reverbSend = padEffectSettings[index]
+                .reverbSend.load();
+
+            const float delaySend = padEffectSettings[index]
+                .delaySend.load();
+
+            reverbInputLeft += outputLeft * reverbSend;
+            reverbInputRight += outputRight * reverbSend;
+
+            delayInputLeft += outputLeft * delaySend;
+            delayInputRight += outputRight * delaySend;
+
+            // Main dry mix.
+            mixLeft += outputLeft;
+            mixRight += outputRight;
         }
+
+        // ---------------------------------------------
+        // REVERB ENGINE
+        // ---------------------------------------------
+
+        float reverbOutputLeft = 0.0f;
+        float reverbOutputRight = 0.0f;
+
+        if (reverbMix > 0.001f
+            && !reverbBuffersLeft[0].empty())
+        {
+            const float sizeMultiplier = 0.75f
+                + reverbSize * 0.5f;
+
+            for (int line = 0; line < 4; ++line)
+            {
+                auto& leftBuffer =
+                    reverbBuffersLeft[static_cast<size_t>(line)];
+
+                auto& rightBuffer =
+                    reverbBuffersRight[static_cast<size_t>(line)];
+
+                const int length = static_cast<int>(leftBuffer.size());
+
+                int position = reverbPositions[static_cast<size_t>(line)];
+
+                position %= length;
+
+                const float delayedLeft =
+                    leftBuffer[static_cast<size_t>(position)];
+
+                const float delayedRight =
+                    rightBuffer[static_cast<size_t>(position)];
+
+                auto& dampingLeft =
+                    reverbDampingLeft[static_cast<size_t>(line)];
+
+                auto& dampingRight =
+                    reverbDampingRight[static_cast<size_t>(line)];
+
+                dampingLeft += dampingCoefficient
+                    * (delayedLeft - dampingLeft);
+
+                dampingRight += dampingCoefficient
+                    * (delayedRight - dampingRight);
+
+                const float lineInputLeft =
+                    reverbInputLeft * 0.25f;
+
+                const float lineInputRight =
+                    reverbInputRight * 0.25f;
+
+                leftBuffer[static_cast<size_t>(position)] =
+                    lineInputLeft
+                    + dampingRight * reverbFeedback;
+
+                rightBuffer[static_cast<size_t>(position)] =
+                    lineInputRight
+                    + dampingLeft * reverbFeedback;
+
+                reverbOutputLeft += dampingLeft * 0.25f;
+                reverbOutputRight += dampingRight * 0.25f;
+
+                reverbPositions[static_cast<size_t>(line)] =
+                    (position + 1) % length;
+            }
+
+            reverbOutputLeft *= sizeMultiplier;
+            reverbOutputRight *= sizeMultiplier;
+
+            mixLeft += reverbOutputLeft * reverbMix;
+            mixRight += reverbOutputRight * reverbMix;
+        }
+
+        // ---------------------------------------------
+        // DELAY ENGINE
+        // ---------------------------------------------
+
+        if (delayLength > 1)
+        {
+            const int readPosition =
+                (delayWritePosition - delaySamples + delayLength)
+                % delayLength;
+
+            const float delayedLeft =
+                delayBufferLeft[static_cast<size_t>(readPosition)];
+
+            const float delayedRight =
+                delayBufferRight[static_cast<size_t>(readPosition)];
+
+            const float pingPongLeft =
+                delayedLeft * (1.0f - delayPingPong)
+                + delayedRight * delayPingPong;
+
+            const float pingPongRight =
+                delayedRight * (1.0f - delayPingPong)
+                + delayedLeft * delayPingPong;
+
+            delayBufferLeft[static_cast<size_t>(delayWritePosition)] =
+                delayInputLeft + pingPongLeft * delayFeedback;
+
+            delayBufferRight[static_cast<size_t>(delayWritePosition)] =
+                delayInputRight + pingPongRight * delayFeedback;
+
+            delayWritePosition =
+                (delayWritePosition + 1) % delayLength;
+
+            mixLeft += delayedLeft * delayMix;
+            mixRight += delayedRight * delayMix;
+        }
+
+        // ---------------------------------------------
+        // FINAL OUTPUT
+        // ---------------------------------------------
 
         if (outputChannels > 0)
             buffer.addSample(0, sampleIndex, mixLeft);
@@ -881,7 +1588,7 @@ bool ResonixDrumAudioProcessor::isMidiEffect() const
 
 double ResonixDrumAudioProcessor::getTailLengthSeconds() const
 {
-    return 0.0;
+    return 10.0;
 }
 
 int ResonixDrumAudioProcessor::getNumPrograms()
