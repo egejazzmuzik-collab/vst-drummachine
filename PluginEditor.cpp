@@ -11,7 +11,7 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     : AudioProcessorEditor(&processor),
       audioProcessor(processor)
 {
-    setSize(1500, 800);
+    setSize(1500, 900);
 
     // -------------------------------------------------
     // PAD BUTTONS
@@ -47,7 +47,7 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
     }
 
     // -------------------------------------------------
-    // SAMPLE
+    // SAMPLE LOADING
     // -------------------------------------------------
 
     loadButton.setButtonText("LOAD SAMPLE");
@@ -90,6 +90,116 @@ ResonixDrumAudioProcessorEditor::ResonixDrumAudioProcessorEditor(
 
     infoLabel.setFont(14.0f);
     addAndMakeVisible(infoLabel);
+
+    // -------------------------------------------------
+    // SAMPLE BROWSER
+    // -------------------------------------------------
+
+    browserTitleLabel.setText(
+        "SAMPLE BROWSER",
+        juce::dontSendNotification);
+
+    browserTitleLabel.setColour(
+        juce::Label::textColourId,
+        juce::Colour(0xffec6426));
+
+    browserTitleLabel.setFont(15.0f);
+    addAndMakeVisible(browserTitleLabel);
+
+    browseFolderButton.setButtonText("BROWSE FOLDER");
+    browseFolderButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xff353b45));
+
+    browseFolderButton.onClick = [this]()
+    {
+        chooseBrowserFolder();
+    };
+
+    addAndMakeVisible(browseFolderButton);
+
+    browserFolderLabel.setText(
+        "No folder selected",
+        juce::dontSendNotification);
+
+    browserFolderLabel.setColour(
+        juce::Label::textColourId,
+        juce::Colours::lightgrey);
+
+    browserFolderLabel.setFont(11.0f);
+    browserFolderLabel.setJustificationType(
+        juce::Justification::centredLeft);
+
+    addAndMakeVisible(browserFolderLabel);
+
+    browserFileBox.setTextWhenNothingSelected(
+        "Select an audio file");
+
+    browserFileBox.setColour(
+        juce::ComboBox::backgroundColourId,
+        juce::Colour(0xff252b35));
+
+    browserFileBox.setColour(
+        juce::ComboBox::textColourId,
+        juce::Colours::white);
+
+    browserFileBox.setColour(
+        juce::ComboBox::outlineColourId,
+        juce::Colour(0xff454b55));
+
+    browserFileBox.onChange = [this]()
+    {
+        updateBrowserDisplay();
+    };
+
+    addAndMakeVisible(browserFileBox);
+
+    previewButton.setButtonText("PREVIEW");
+    previewButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xff2d8b65));
+
+    previewButton.onClick = [this]()
+    {
+        previewBrowserSample();
+    };
+
+    addAndMakeVisible(previewButton);
+
+    stopPreviewButton.setButtonText("STOP");
+    stopPreviewButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xffa33d3d));
+
+    stopPreviewButton.onClick = [this]()
+    {
+        stopBrowserPreview();
+    };
+
+    addAndMakeVisible(stopPreviewButton);
+
+    loadBrowserSampleButton.setButtonText("LOAD TO PAD");
+    loadBrowserSampleButton.setColour(
+        juce::TextButton::buttonColourId,
+        juce::Colour(0xffec6426));
+
+    loadBrowserSampleButton.onClick = [this]()
+    {
+        loadBrowserSample();
+    };
+
+    addAndMakeVisible(loadBrowserSampleButton);
+
+    browserStatusLabel.setText(
+        "Choose a folder to browse samples",
+        juce::dontSendNotification);
+
+    browserStatusLabel.setColour(
+        juce::Label::textColourId,
+        juce::Colours::lightgrey);
+
+    browserStatusLabel.setFont(11.0f);
+    addAndMakeVisible(browserStatusLabel);
 
     // -------------------------------------------------
     // TRANSPORT
@@ -249,11 +359,11 @@ void ResonixDrumAudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0xff454b55));
 
     g.drawHorizontalLine(115, 500.0f, 1470.0f);
-    g.drawHorizontalLine(115, 30.0f, 460.0f);
-    g.drawHorizontalLine(590, 30.0f, 460.0f);
+    g.drawHorizontalLine(680, 30.0f, 460.0f);
 
-    g.drawVerticalLine(805, 90.0f, 740.0f);
-    g.drawVerticalLine(1125, 90.0f, 740.0f);
+    g.drawVerticalLine(480, 90.0f, 870.0f);
+    g.drawVerticalLine(805, 90.0f, 870.0f);
+    g.drawVerticalLine(1125, 90.0f, 870.0f);
 
     g.setColour(juce::Colour(0xffec6426));
     g.setFont(12.0f);
@@ -302,21 +412,36 @@ void ResonixDrumAudioProcessorEditor::resized()
     }
 
     // -------------------------------------------------
-    // SAMPLE
+    // SAMPLE LOADING
     // -------------------------------------------------
 
     infoLabel.setBounds(30, 385, 430, 25);
-    loadButton.setBounds(30, 420, 180, 38);
+    loadButton.setBounds(30, 415, 180, 35);
+
+    // -------------------------------------------------
+    // SAMPLE BROWSER
+    // -------------------------------------------------
+
+    browserTitleLabel.setBounds(30, 465, 430, 22);
+    browseFolderButton.setBounds(30, 492, 150, 32);
+    browserFolderLabel.setBounds(190, 492, 270, 32);
+    browserFileBox.setBounds(30, 532, 430, 32);
+
+    previewButton.setBounds(30, 572, 105, 32);
+    stopPreviewButton.setBounds(145, 572, 85, 32);
+    loadBrowserSampleButton.setBounds(240, 572, 220, 32);
+
+    browserStatusLabel.setBounds(30, 610, 430, 25);
 
     // -------------------------------------------------
     // TRANSPORT
     // -------------------------------------------------
 
-    playButton.setBounds(30, 490, 95, 38);
-    stopButton.setBounds(135, 490, 95, 38);
+    playButton.setBounds(30, 700, 95, 38);
+    stopButton.setBounds(135, 700, 95, 38);
 
-    bpmLabel.setBounds(250, 490, 45, 38);
-    bpmSlider.setBounds(295, 490, 165, 38);
+    bpmLabel.setBounds(250, 700, 45, 38);
+    bpmSlider.setBounds(295, 700, 165, 38);
 
     // -------------------------------------------------
     // SEQUENCER
@@ -326,7 +451,7 @@ void ResonixDrumAudioProcessorEditor::resized()
     {
         stepButtons[i].setBounds(
             30 + i * 27,
-            625,
+            765,
             24,
             35);
     }
@@ -411,6 +536,194 @@ void ResonixDrumAudioProcessorEditor::resized()
 }
 
 // =====================================================
+// SAMPLE BROWSER FUNCTIONS
+// =====================================================
+
+bool ResonixDrumAudioProcessorEditor::isSupportedAudioFile(
+    const juce::File& file)
+{
+    const auto extension = file.getFileExtension().toLowerCase();
+
+    return extension == ".wav"
+        || extension == ".aif"
+        || extension == ".aiff"
+        || extension == ".flac"
+        || extension == ".ogg";
+}
+
+void ResonixDrumAudioProcessorEditor::chooseBrowserFolder()
+{
+    browserFolderChooser = std::make_unique<juce::FileChooser>(
+        "Select a folder containing audio samples",
+        browserDirectory.exists()
+            ? browserDirectory
+            : juce::File::getSpecialLocation(
+                juce::File::userHomeDirectory));
+
+    browserFolderChooser->launchAsync(
+        juce::FileBrowserComponent::openMode
+            | juce::FileBrowserComponent::canSelectDirectories,
+        [this](const juce::FileChooser& chooser)
+        {
+            const auto folder = chooser.getResult();
+
+            if (folder.isDirectory())
+            {
+                browserDirectory = folder;
+                scanBrowserFolder();
+            }
+        });
+}
+
+void ResonixDrumAudioProcessorEditor::scanBrowserFolder()
+{
+    browserFiles.clear();
+    browserFileBox.clear();
+
+    if (!browserDirectory.isDirectory())
+    {
+        browserFolderLabel.setText(
+            "No folder selected",
+            juce::dontSendNotification);
+
+        browserStatusLabel.setText(
+            "Choose a valid folder",
+            juce::dontSendNotification);
+
+        return;
+    }
+
+    juce::Array<juce::File> foundFiles;
+
+    browserDirectory.findChildFiles(
+        foundFiles,
+        juce::File::findFiles,
+        false);
+
+    for (const auto& file : foundFiles)
+    {
+        if (isSupportedAudioFile(file))
+            browserFiles.add(file);
+    }
+
+    browserFolderLabel.setText(
+        browserDirectory.getFullPathName(),
+        juce::dontSendNotification);
+
+    for (int i = 0; i < browserFiles.size(); ++i)
+    {
+        browserFileBox.addItem(
+            browserFiles.getReference(i).getFileName(),
+            i + 1);
+    }
+
+    if (browserFiles.isEmpty())
+    {
+        browserStatusLabel.setText(
+            "No supported audio files found",
+            juce::dontSendNotification);
+    }
+    else
+    {
+        browserStatusLabel.setText(
+            juce::String(browserFiles.size())
+                + " audio file(s) found",
+            juce::dontSendNotification);
+
+        browserFileBox.setSelectedId(
+            1,
+            juce::dontSendNotification);
+    }
+
+    updateBrowserDisplay();
+}
+
+void ResonixDrumAudioProcessorEditor::updateBrowserDisplay()
+{
+    const int selectedId = browserFileBox.getSelectedId();
+
+    if (selectedId <= 0 || selectedId > browserFiles.size())
+        return;
+
+    const auto file = browserFiles.getReference(selectedId - 1);
+
+    browserStatusLabel.setText(
+        file.getFileName(),
+        juce::dontSendNotification);
+}
+
+void ResonixDrumAudioProcessorEditor::previewBrowserSample()
+{
+    const int selectedId = browserFileBox.getSelectedId();
+
+    if (selectedId <= 0 || selectedId > browserFiles.size())
+    {
+        browserStatusLabel.setText(
+            "Select an audio file first",
+            juce::dontSendNotification);
+
+        return;
+    }
+
+    const auto file = browserFiles.getReference(selectedId - 1);
+
+    if (audioProcessor.loadSamplePreview(file))
+    {
+        browserStatusLabel.setText(
+            "Preview: " + file.getFileName(),
+            juce::dontSendNotification);
+    }
+    else
+    {
+        browserStatusLabel.setText(
+            "Could not preview this file",
+            juce::dontSendNotification);
+    }
+}
+
+void ResonixDrumAudioProcessorEditor::stopBrowserPreview()
+{
+    audioProcessor.stopSamplePreview();
+
+    browserStatusLabel.setText(
+        "Preview stopped",
+        juce::dontSendNotification);
+}
+
+void ResonixDrumAudioProcessorEditor::loadBrowserSample()
+{
+    const int selectedId = browserFileBox.getSelectedId();
+
+    if (selectedId <= 0 || selectedId > browserFiles.size())
+    {
+        browserStatusLabel.setText(
+            "Select an audio file first",
+            juce::dontSendNotification);
+
+        return;
+    }
+
+    const auto file = browserFiles.getReference(selectedId - 1);
+
+    if (audioProcessor.loadSample(selectedPad, file))
+    {
+        updateInfoLabel();
+
+        browserStatusLabel.setText(
+            file.getFileName()
+                + " loaded to PAD "
+                + juce::String(selectedPad + 1),
+            juce::dontSendNotification);
+    }
+    else
+    {
+        browserStatusLabel.setText(
+            "Could not load this sample",
+            juce::dontSendNotification);
+    }
+}
+
+// =====================================================
 // DRAG AND DROP
 // =====================================================
 
@@ -421,13 +734,8 @@ bool ResonixDrumAudioProcessorEditor::isInterestedInFileDrag(
         return false;
 
     const juce::File file(files[0]);
-    const auto extension = file.getFileExtension().toLowerCase();
 
-    return extension == ".wav"
-        || extension == ".aif"
-        || extension == ".aiff"
-        || extension == ".flac"
-        || extension == ".ogg";
+    return isSupportedAudioFile(file);
 }
 
 void ResonixDrumAudioProcessorEditor::filesDropped(
