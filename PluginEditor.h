@@ -1,59 +1,58 @@
-#pragma once
+    std::array<juce::String, NUM_PAD_EFFECT_CONTROLS> padEffectNames {
+        "EQ LOW", "EQ MID", "EQ HIGH", "SAT DRIVE", "SAT TONE",
+        "SAT MIX", "TRANSIENT ATTACK", "TRANSIENT SUSTAIN",
+        "REVERB SEND", "DELAY SEND"
+    };
 
-#include <JuceHeader.h>
-#include "PluginProcessor.h"
-#include <array>
+    static constexpr int NUM_GLOBAL_EFFECT_CONTROLS = 9;
+    juce::Slider globalEffectSliders[NUM_GLOBAL_EFFECT_CONTROLS];
+    juce::Label globalEffectLabels[NUM_GLOBAL_EFFECT_CONTROLS], globalEffectValueLabels[NUM_GLOBAL_EFFECT_CONTROLS];
+    std::array<ResonixDrumAudioProcessor::GlobalEffectParameter, NUM_GLOBAL_EFFECT_CONTROLS> globalEffectTypes {
+        ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbRoom,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDecay,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbSize,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbDamping,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::ReverbMix,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::DelayTime,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::DelayFeedback,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::DelayPingPong,
+        ResonixDrumAudioProcessor::GlobalEffectParameter::DelayMix
+    };
+    std::array<juce::String, NUM_GLOBAL_EFFECT_CONTROLS> globalEffectNames {
+        "ROOM", "DECAY", "SIZE", "DAMPING", "REVERB MIX",
+        "TIME", "FEEDBACK", "PING PONG", "DELAY MIX"
+    };
 
-class ResonixDrumAudioProcessorEditor final
-    : public juce::AudioProcessorEditor,
-      public juce::FileDragAndDropTarget,
-      private juce::Timer
-{
-public:
-    explicit ResonixDrumAudioProcessorEditor(ResonixDrumAudioProcessor& processor);
-    ~ResonixDrumAudioProcessorEditor() override = default;
+    std::array<float, 180> waveformPeaks {};
+    bool waveformAvailable = false;
 
-    void paint(juce::Graphics& g) override;
-    void resized() override;
-    bool isInterestedInFileDrag(const juce::StringArray& files) override;
-    void filesDropped(const juce::StringArray& files, int x, int y) override;
+    void selectPad(int pad);
+    void updatePadDisplay();
+    void updateInfoLabel();
+    void updateWaveform();
+    void updateStepDisplay();
 
-private:
-    ResonixDrumAudioProcessor& audioProcessor;
+    void chooseBrowserFolder();
+    void scanBrowserFolder();
+    void updateBrowserDisplay();
+    void previewBrowserSample();
+    void stopBrowserPreview();
+    void loadBrowserSample();
+    static bool isSupportedAudioFile(const juce::File& file);
 
-    juce::TextButton padButtons[16];
-    int selectedPad = 0;
+    void setupParameterControls();
+    void updateParameterDisplay();
+    void updateParameterValueLabel(int index);
+    void setupPadEffectControls();
+    void updatePadEffectDisplay();
+    void updatePadEffectValueLabel(int index);
+    void setupGlobalEffectControls();
+    void updateGlobalEffectDisplay();
+    void updateGlobalEffectValueLabel(int index);
 
-    juce::TextButton loadButton { "LOAD SAMPLE" };
-    juce::TextButton savePresetButton { "SAVE PRESET" };
-    juce::TextButton loadPresetButton { "LOAD PRESET" };
-    juce::Label infoLabel;
-    std::unique_ptr<juce::FileChooser> fileChooser;
-    std::unique_ptr<juce::FileChooser> presetChooser;
+    void savePreset();
+    void loadPreset();
+    void timerCallback() override;
 
-    juce::TextButton browseFolderButton { "BROWSE" };
-    juce::TextButton previewButton { "PREVIEW" };
-    juce::TextButton stopPreviewButton { "STOP" };
-    juce::TextButton loadBrowserSampleButton { "LOAD TO PAD" };
-    juce::ComboBox browserFileBox;
-    juce::Label browserTitleLabel, browserFolderLabel, browserStatusLabel;
-    juce::File browserDirectory;
-    juce::Array<juce::File> browserFiles;
-    std::unique_ptr<juce::FileChooser> browserFolderChooser;
-
-    juce::TextButton playButton { "PLAY" }, stopButton { "STOP" };
-    juce::Label bpmLabel;
-    juce::Slider bpmSlider;
-    juce::TextButton stepButtons[16];
-    int displayedStep = -1;
-
-    static constexpr int NUM_CONTROLS = 13;
-    juce::Slider parameterSliders[NUM_CONTROLS];
-    juce::Label parameterLabels[NUM_CONTROLS], parameterValueLabels[NUM_CONTROLS];
-    std::array<ResonixDrumAudioProcessor::PadParameter, NUM_CONTROLS> parameterTypes {
-        ResonixDrumAudioProcessor::PadParameter::Gain,
-        ResonixDrumAudioProcessor::PadParameter::Pitch,
-        ResonixDrumAudioProcessor::PadParameter::Pan,
-        ResonixDrumAudioProcessor::PadParameter::Gate,
-        ResonixDrumAudioProcessor::PadParameter::Attack,
-        ResonixDrumAudioProcessor::PadParameter::Hold,
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ResonixDrumAudioProcessorEditor)
+};
