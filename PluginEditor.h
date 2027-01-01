@@ -7,6 +7,7 @@
 
 class ResonixDrumAudioProcessorEditor final
     : public juce::AudioProcessorEditor,
+      public juce::FileDragAndDropTarget,
       private juce::Timer
 {
 public:
@@ -15,6 +16,10 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
+    // Drag and drop
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
 
 private:
     ResonixDrumAudioProcessor& audioProcessor;
@@ -43,6 +48,7 @@ private:
     juce::TextButton stopPreviewButton;
     juce::TextButton loadBrowserSampleButton;
     juce::Label browserStatusLabel;
+
     juce::File browserDirectory;
     juce::Array<juce::File> browserFiles;
     std::unique_ptr<juce::FileChooser> browserFolderChooser;
@@ -76,9 +82,19 @@ private:
     };
 
     std::array<juce::String, NUM_CONTROLS> parameterNames {
-        "GAIN", "PITCH", "PAN", "GATE", "ATTACK", "HOLD", "DECAY",
-        "SUSTAIN", "RELEASE", "SAMPLE START", "SAMPLE END",
-        "FILTER CUTOFF", "FILTER RESONANCE"
+        "GAIN",
+        "PITCH",
+        "PAN",
+        "GATE",
+        "ATTACK",
+        "HOLD",
+        "DECAY",
+        "SUSTAIN",
+        "RELEASE",
+        "SAMPLE START",
+        "SAMPLE END",
+        "FILTER CUTOFF",
+        "FILTER RESONANCE"
     };
 
     // Per-pad effects
@@ -100,9 +116,16 @@ private:
     };
 
     std::array<juce::String, NUM_PAD_EFFECT_CONTROLS> padEffectNames {
-        "EQ LOW", "EQ MID", "EQ HIGH", "SAT DRIVE", "SAT TONE",
-        "SAT MIX", "TRANSIENT ATTACK", "TRANSIENT SUSTAIN",
-        "REVERB SEND", "DELAY SEND"
+        "EQ LOW",
+        "EQ MID",
+        "EQ HIGH",
+        "SAT DRIVE",
+        "SAT TONE",
+        "SAT MIX",
+        "TRANSIENT ATTACK",
+        "TRANSIENT SUSTAIN",
+        "REVERB SEND",
+        "DELAY SEND"
     };
 
     // Global effects
@@ -123,15 +146,21 @@ private:
     };
 
     std::array<juce::String, NUM_GLOBAL_EFFECT_CONTROLS> globalEffectNames {
-        "ROOM", "DECAY", "SIZE", "DAMPING", "REVERB MIX",
-        "TIME", "FEEDBACK", "PING PONG", "DELAY MIX"
+        "ROOM",
+        "DECAY",
+        "SIZE",
+        "DAMPING",
+        "REVERB MIX",
+        "TIME",
+        "FEEDBACK",
+        "PING PONG",
+        "DELAY MIX"
     };
 
     // Pad and display helpers
     void selectPad(int pad);
     void updatePadDisplay();
     void updateInfoLabel();
-    void updateWaveform();
     void updateStepDisplay();
 
     // Sample browser helpers
@@ -141,25 +170,27 @@ private:
     void previewBrowserSample();
     void stopBrowserPreview();
     void loadBrowserSample();
+
     static bool isSupportedAudioFile(const juce::File& file);
 
-    // Parameter controls
+    // Basic parameter controls
     void setupParameterControls();
     void updateParameterDisplay();
     void updateParameterValueLabel(int index);
 
+    // Pad effect controls
     void setupPadEffectControls();
     void updatePadEffectDisplay();
     void updatePadEffectValueLabel(int index);
 
+    // Global effect controls
     void setupGlobalEffectControls();
     void updateGlobalEffectDisplay();
     void updateGlobalEffectValueLabel(int index);
 
-    void savePreset();
-    void loadPreset();
-
+    // Timer
     void timerCallback() override;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ResonixDrumAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(
+        ResonixDrumAudioProcessorEditor)
 };
