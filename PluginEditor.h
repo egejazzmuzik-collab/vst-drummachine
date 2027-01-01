@@ -34,17 +34,46 @@ private:
     // =================================================
 
     juce::TextButton padButtons[16];
-
     int selectedPad = 0;
 
     // =================================================
-    // SAMPLE
+    // SAMPLE LOADING
     // =================================================
 
     juce::TextButton loadButton;
     juce::Label infoLabel;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+
+    // =================================================
+    // SAMPLE BROWSER
+    // =================================================
+
+    juce::TextButton browseFolderButton { "BROWSE FOLDER" };
+    juce::TextButton previewButton { "PREVIEW" };
+    juce::TextButton stopPreviewButton { "STOP PREVIEW" };
+    juce::TextButton loadBrowserSampleButton { "LOAD TO PAD" };
+
+    juce::ComboBox browserFileBox;
+
+    juce::Label browserTitleLabel;
+    juce::Label browserFolderLabel;
+    juce::Label browserStatusLabel;
+
+    juce::File browserDirectory;
+
+    juce::Array<juce::File> browserFiles;
+
+    std::unique_ptr<juce::FileChooser> browserFolderChooser;
+
+    void chooseBrowserFolder();
+    void scanBrowserFolder();
+    void updateBrowserDisplay();
+    void previewBrowserSample();
+    void stopBrowserPreview();
+    void loadBrowserSample();
+
+    static bool isSupportedAudioFile(const juce::File& file);
 
     // =================================================
     // TRANSPORT
@@ -203,17 +232,14 @@ private:
     void updateInfoLabel();
     void updateStepDisplay();
 
-    // Basic controls
     void setupParameterControls();
     void updateParameterDisplay();
     void updateParameterValueLabel(int controlIndex);
 
-    // Pad effects
     void setupPadEffectControls();
     void updatePadEffectDisplay();
     void updatePadEffectValueLabel(int controlIndex);
 
-    // Global effects
     void setupGlobalEffectControls();
     void updateGlobalEffectDisplay();
     void updateGlobalEffectValueLabel(int controlIndex);
